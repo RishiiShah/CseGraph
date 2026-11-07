@@ -114,3 +114,26 @@ def test_refresh_rebuilds_file_edges_after_import_removed(tmp_path: Path):
     assert ("a.py", "b.py", "imports") not in edges
     assert ("a.py", "b.py", "calls") not in edges
     assert any(source == "c.py" and target == "a.py" for source, target, _ in edges)
+
+
+def test_named_test_file_links_module_without_import(tmp_path: Path):
+    repo = tmp_path / "repo"
+    (repo / "pkg").mkdir(parents=True)
+    (repo / "tests").mkdir()
+    (repo / "pkg" / "widget.py").write_text("def build():\n    return 1\n")
+    (repo / "tests" / "test_widget.py").write_text(
+        "import subprocess\n\ndef test_cli():\n    subprocess.run(['tool', 'widget'])\n"
+    )
+    db = str(repo / ".csegraph" / "index.db")
+    IndexService(db).index(repo)
+    index = ProjectIndex(db)
+    try:
+        widget = _file_id(index, "pkg/widget.py")
+        hits = file_impact(index, [widget], depth=1)
+        relations = {(hit.path, role) for hit in hits for role in [hit.role]}
+        test_hit = next(hit for hit in hits if hit.path == "tests/test_widget.py")
+    finally:
+        index.close()
+    assert test_hit.role == "dependent"
+    assert "named_test" in test_hit.relations
+    assert ("tests/test_widget.py", "dependent") in relations
