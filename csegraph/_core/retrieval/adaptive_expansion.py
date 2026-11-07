@@ -189,32 +189,6 @@ def _level_other_nodes(
     return list(dict.fromkeys(others))
 
 
-def _adjacent_impact_edges(
-    index: ProjectIndex,
-    node_id: str,
-    limit: int,
-) -> list[dict[str, Any]]:
-    """Single-node adapter over the batched adjacency. Prefer ImpactBatch in loops."""
-
-    from .impact_batch import ImpactBatch
-
-    return ImpactBatch(index).adjacent([node_id], limit)[node_id]
-
-
-def _bridged_impact_nodes(
-    index: ProjectIndex,
-    node_id: str,
-    distance: int,
-    limit: int,
-) -> list[tuple[str, int]]:
-    """Single-node adapter over the batched bridging. Prefer ImpactBatch in loops."""
-
-    from .impact_batch import ImpactBatch
-
-    ids = ImpactBatch(index).bridged([node_id], limit)[node_id]
-    return [(item, distance) for item in ids]
-
-
 def _literal_references_in_file(
     root_dir: str,
     rel_path: str,

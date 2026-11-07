@@ -14,7 +14,7 @@ import os
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
-from typing import Dict, List, Optional, Sequence, Set
+from typing import List, Optional, Sequence, Set
 
 IGNORE_FILENAME = ".csegraphignore"
 INCLUDE_FILENAME = ".csegraphinclude"
@@ -364,67 +364,6 @@ def _explicit_include_paths(root: Path) -> Set[str]:
             for included_candidate in candidates:
                 _add_safe_include(root, included_candidate, included)
     return included
-
-
-def audit_explicit_includes(root: Path) -> Dict[str, object]:
-    """Preview local explicit includes without reading matched file contents."""
-    root = root.resolve()
-    include_file = root / INCLUDE_FILENAME
-    if not include_file.is_file():
-        return {
-            "include_file": str(include_file),
-            "configured": False,
-            "included": [],
-            "blocked": [],
-            "unmatched_patterns": [],
-        }
-    try:
-        lines = include_file.read_text(encoding="utf-8", errors="replace").splitlines()
-    except OSError:
-        return {
-            "include_file": str(include_file),
-            "configured": True,
-            "readable": False,
-            "included": [],
-            "blocked": [],
-            "unmatched_patterns": [],
-        }
-
-    included: List[Dict[str, str]] = []
-    blocked: List[Dict[str, str]] = []
-    unmatched: List[str] = []
-    seen_included: Set[str] = set()
-    seen_blocked: Set[tuple[str, str]] = set()
-    for raw_line in lines:
-        pattern = raw_line.strip()
-        if not pattern or pattern.startswith("#") or pattern.startswith("!"):
-            continue
-        pattern = pattern.lstrip("/")
-        matches = list(root.glob(pattern))
-        if not matches:
-            unmatched.append(pattern)
-            continue
-        for candidate in matches:
-            candidates = candidate.rglob("*") if candidate.is_dir() else (candidate,)
-            for included_candidate in candidates:
-                rel_path, reason = _safe_include_decision(root, included_candidate)
-                if rel_path is None:
-                    display = _display_include_candidate(root, included_candidate)
-                    key = (display, reason)
-                    if key not in seen_blocked:
-                        blocked.append({"path": display, "pattern": pattern, "reason": reason})
-                        seen_blocked.add(key)
-                    continue
-                if rel_path not in seen_included:
-                    included.append({"path": rel_path, "pattern": pattern})
-                    seen_included.add(rel_path)
-    return {
-        "include_file": str(include_file),
-        "configured": True,
-        "included": sorted(included, key=lambda item: item["path"]),
-        "blocked": sorted(blocked, key=lambda item: (item["path"], item["reason"])),
-        "unmatched_patterns": sorted(set(unmatched)),
-    }
 
 
 def _add_safe_include(root: Path, candidate: Path, included: Set[str]) -> None:

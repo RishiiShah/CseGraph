@@ -80,17 +80,6 @@ def _exact_source_of(node: Node, lines: List[str]) -> str:
     return "\n".join(selected)
 
 
-def _bounded_source_of(
-    node: Node, lines: List[str], *, max_lines: int = 3, max_chars: int = 240
-) -> str:
-    start = node.start_point[0]
-    end = min(node.end_point[0], start + max_lines - 1)
-    source = "\n".join(lines[start : end + 1])
-    if len(source) > max_chars:
-        return source[: max(0, max_chars - 3)].rstrip() + "..."
-    return source
-
-
 def _reference_from_node(
     *,
     kind: str,
@@ -362,38 +351,6 @@ def _extract_jsdoc(node: Node, lines: List[str]) -> str:
             cleaned.append(line)
         return "\n".join(cleaned).strip()
     return ""
-
-
-def _extract_line_doc(node: Node, lines: List[str], prefix: str = "///") -> str:
-    start = node.start_point[0]
-    if start == 0:
-        return ""
-    doc_lines: List[str] = []
-    i = start - 1
-    while i >= 0:
-        line = lines[i].strip()
-        if line.startswith(prefix):
-            doc_lines.insert(0, line[len(prefix) :].strip())
-            i -= 1
-        else:
-            break
-    return "\n".join(doc_lines).strip()
-
-
-def _extract_go_doc(node: Node, lines: List[str]) -> str:
-    start = node.start_point[0]
-    if start == 0:
-        return ""
-    doc_lines: List[str] = []
-    i = start - 1
-    while i >= 0:
-        line = lines[i].strip()
-        if line.startswith("//"):
-            doc_lines.insert(0, line[2:].strip())
-            i -= 1
-        else:
-            break
-    return "\n".join(doc_lines).strip()
 
 
 class TreeSitterParser(BaseParser):
@@ -863,36 +820,6 @@ class TreeSitterParser(BaseParser):
                         class_name=impl_name,
                     )
 
-    def _extract_bases(self, node: Node) -> List[str]:
-        cfg = self._config
-        bases: Set[str] = set()
-
-        if cfg.superclass_field:
-            sc = node.child_by_field_name(cfg.superclass_field)
-            if sc:
-                if sc.type in cfg.heritage_ident_types:
-                    bases.add(_node_text(sc))
-                else:
-                    for child in sc.children:
-                        if child.type in cfg.heritage_ident_types:
-                            bases.add(_node_text(child))
-
-        if cfg.interfaces_field:
-            ifaces = node.child_by_field_name(cfg.interfaces_field)
-            if ifaces:
-                self._collect_ident_names(ifaces, bases)
-
-        if cfg.heritage_type:
-            for child in node.children:
-                if child.type == cfg.heritage_type:
-                    for clause in child.children:
-                        if clause.type in cfg.heritage_clause_types:
-                            for ident in clause.children:
-                                if ident.type in cfg.heritage_ident_types:
-                                    bases.add(_node_text(ident))
-
-        return sorted(bases)
-
     def _extract_base_references(self, node: Node, lines: List[str]) -> List[ParsedReference]:
         cfg = self._config
         refs: List[ParsedReference] = []
@@ -935,18 +862,11 @@ class TreeSitterParser(BaseParser):
         for child in node.children:
             self._collect_ident_names(child, names)
 
-    def _extract_calls(self, node: Node) -> List[str]:
-        return sorted({ref.name for ref in self._extract_call_references(node, [])})
-
     def _extract_call_references(self, node: Node, lines: List[str]) -> List[ParsedReference]:
         refs: List[ParsedReference] = []
         body = node.child_by_field_name("body")
         self._walk_call_references(body if body else node, lines, refs)
         return refs
-
-    def _walk_calls(self, node: Node, calls: Set[str]) -> None:
-        for ref in self._extract_call_references(node, []):
-            calls.add(ref.name)
 
     def _walk_call_references(
         self,
@@ -1015,10 +935,6 @@ class TreeSitterParser(BaseParser):
         if self._config.extract_doc_fn:
             return self._config.extract_doc_fn(node, lines)
         return _extract_jsdoc(node, lines)
-
-    def _extract_decorators(self, effective_node: Node, node: Node) -> List[str]:
-        """Extract decorator names when the symbol is wrapped in a decorator_wrapper_type."""
-        return [ref.name for ref in self._extract_decorator_references(effective_node, node, [])]
 
     def _extract_decorator_references(
         self,
