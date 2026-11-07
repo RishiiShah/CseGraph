@@ -137,3 +137,29 @@ def test_named_test_file_links_module_without_import(tmp_path: Path):
     assert test_hit.role == "dependent"
     assert "named_test" in test_hit.relations
     assert ("tests/test_widget.py", "dependent") in relations
+
+
+def test_test_text_mentioning_module_links_it_without_name_or_import(tmp_path: Path):
+    repo = tmp_path / "repo"
+    (repo / "pkg").mkdir(parents=True)
+    (repo / "tests").mkdir()
+    (repo / "pkg" / "hooks.py").write_text("def install():\n    return 1\n")
+    (repo / "tests" / "test_integration.py").write_text(
+        "import subprocess\n\ndef test_install():\n"
+        "    subprocess.run(['python', '-m', 'pkg.hooks'])\n"
+        "    assert 'pkg/hooks.py' in open('x').read()\n"
+    )
+    db = str(repo / ".csegraph" / "index.db")
+    IndexService(db).index(repo)
+    index = ProjectIndex(db)
+    try:
+        hits = file_impact(index, [_file_id(index, "pkg/hooks.py")], depth=1)
+        mention = index.conn.execute(
+            "SELECT weight FROM file_edges WHERE relation = 'mentions'"
+        ).fetchone()
+    finally:
+        index.close()
+    test_hit = next(hit for hit in hits if hit.path == "tests/test_integration.py")
+    assert test_hit.role == "dependent"
+    assert "mentions" in test_hit.relations
+    assert mention is not None and mention[0] == 2
