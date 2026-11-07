@@ -415,12 +415,18 @@ def test_release_hardening_files_and_vscode_audit_override():
     assert ci_workflow.count("- name: Install ripgrep") == 2
 
     package_json = json.loads((repo_root / "csegraph-vscode" / "package.json").read_text())
-    assert package_json["overrides"] == {"tmp": "^0.2.6"}
+    assert package_json["overrides"]["tmp"] == "^0.2.6"
+    assert package_json["overrides"]["@vscode/vsce"]["minimatch"] == "^11.0.1"
 
     lock = json.loads((repo_root / "csegraph-vscode" / "package-lock.json").read_text())
-    tmp_version = lock["packages"]["node_modules/tmp"]["version"]
-    major, minor, patch = (int(part) for part in tmp_version.split("."))
-    assert (major, minor, patch) >= (0, 2, 6)
+    # vsce 4.x no longer pulls in tmp, so the entry may be absent.
+    # When present, it must meet the audit floor.
+    tmp_entry = lock["packages"].get("node_modules/tmp")
+    if tmp_entry is not None:
+        major, minor, patch = (int(part) for part in tmp_entry["version"].split("."))
+        assert (major, minor, patch) >= (0, 2, 6)
+    minimatch_version = lock["packages"]["node_modules/minimatch"]["version"]
+    assert int(minimatch_version.split(".")[0]) >= 11
 
 
 def test_release_workflow_uses_shared_nightly_corpus_and_v2_baseline():
