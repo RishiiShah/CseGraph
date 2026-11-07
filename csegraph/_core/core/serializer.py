@@ -200,6 +200,28 @@ def _fit_refresh_payload(payload: Dict[str, Any], budget: int) -> None:
                 payload[key] = items
             else:
                 payload.pop(key, None)
+    file_context = payload.get("file_context")
+    if isinstance(file_context, dict) and not fits():
+        # File context is advisory: drop its tail before touching counters.
+        dropped = {"files": 0, "references": 0}
+        while not fits():
+            if file_context.get("files"):
+                file_context["files"].pop()
+                dropped["files"] += 1
+            elif file_context.get("references"):
+                file_context["references"].pop()
+                dropped["references"] += 1
+            else:
+                break
+        if any(dropped.values()):
+            file_context["status"] = "partial"
+            for key, count in dropped.items():
+                if count:
+                    omitted[f"file_context.{key}"] = count
+        if not fits():
+            # Envelope alone does not fit: drop the advisory block entirely.
+            payload.pop("file_context", None)
+            omitted["file_context"] = 1
     context = payload.get("context")
     if isinstance(context, dict) and not fits():
         for key in ("diagnostics", "warnings", "missing", "candidates", "next"):

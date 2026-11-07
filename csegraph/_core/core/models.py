@@ -37,6 +37,8 @@ class RefreshResult:
     dependents_cap_hit: bool = False
     impacted_files: List[str] = field(default_factory=list)
     context: Optional["ContextResponse"] = None
+    # csegraph-context-v6 for the changed files: whole files, outlines, references.
+    file_context: Optional[Dict[str, Any]] = None
     timings_ms: Dict[str, float] = field(default_factory=dict)
     token_budget: Optional[int] = field(default=None, repr=False)
 

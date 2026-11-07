@@ -5,7 +5,7 @@ import sqlite3
 import time
 import uuid
 from pathlib import Path
-from typing import Dict, Iterable, List, Optional, Sequence
+from typing import Any, Dict, Iterable, List, Optional, Sequence
 
 from csegraph._core.core.ids import file_node_id
 from csegraph._core.core.models import IndexResult, RefreshResult
@@ -32,6 +32,11 @@ from csegraph._core.index.repository import ProjectIndex
 from csegraph._core.languages.registry import UnsupportedLanguageError, registry
 from csegraph._core.languages.types import ParsedFile
 from csegraph._core.repo_state import git_untracked_paths
+from csegraph._core.retrieval.file_graph import (
+    FILE_CONTEXT_SCHEMA,
+    file_impact,
+    pack_files,
+)
 from csegraph._core.retrieval.impact_context import (
     IMPACT_CONTEXT_TOKEN_BUDGET,
     build_impact_context,
@@ -39,6 +44,7 @@ from csegraph._core.retrieval.impact_context import (
 from csegraph._core.retrieval.token_budget import validate_token_budget
 
 _STRUCTURAL_LANGUAGE = "non_code"
+_FILE_CONTEXT_MIN_BUDGET = 64
 _EXTRACTED = "EXTRACTED"
 
 
@@ -423,7 +429,7 @@ class RefreshService:
                 else None
             )
             changed_symbols.extend(changed_symbols_deleted)
-            return RefreshResult(
+            result = RefreshResult(
                 files_indexed=len(parsed_changed),
                 symbols_indexed=stats["symbols"],
                 edges_indexed=stats["edges"],
@@ -441,6 +447,16 @@ class RefreshService:
                 timings_ms=timings_ms,
                 token_budget=context_token_budget if include_context else None,
             )
+            if include_context and changed:
+                result.file_context = _file_context_for(
+                    index,
+                    repo_root,
+                    changed,
+                    result,
+                    impacted_context,
+                    context_token_budget,
+                )
+            return result
         finally:
             index.close()
             cache.close()
@@ -503,3 +519,39 @@ def _target_lease_owned(db_path: Path, repo_root: str, owner: str) -> bool:
     except sqlite3.Error:
         return False
     return row is not None and row[0] == owner and float(row[1]) > time.time()
+
+
+def _file_context_for(
+    index: ProjectIndex,
+    repo_root: Path,
+    changed: Sequence[str],
+    result: RefreshResult,
+    impacted_context: Any,
+    budget: int,
+) -> Optional[Dict[str, Any]]:
+    """File-level context sized to what is left after the counters and v5 context.
+
+    Measured on the payload without file context, so attaching it does not force
+    trimming of the v5 slices. Returns None when the leftover is too small.
+    """
+
+    from dataclasses import replace
+
+    from csegraph._core.core.serializer import to_dict
+    from csegraph._core.retrieval.token_budget import DEFAULT_ENCODING, count_payload_tokens
+
+    base = count_payload_tokens(
+        to_dict(replace(result, context=None, file_context=None, token_budget=None)),
+        DEFAULT_ENCODING,
+    )
+    used = (
+        count_payload_tokens(to_dict(impacted_context), DEFAULT_ENCODING)
+        if impacted_context is not None
+        else 0
+    )
+    remaining = int((budget - base - used) * 0.85)
+    if remaining < _FILE_CONTEXT_MIN_BUDGET:
+        return None
+    hits = file_impact(index, [file_node_id(rel) for rel in changed])
+    packed = pack_files(str(repo_root), hits, token_budget=remaining, index=index)
+    return {"schema_version": FILE_CONTEXT_SCHEMA, **packed}

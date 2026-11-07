@@ -19,6 +19,7 @@ from csegraph._core.text.source_reader import read_source_lines
 FILE_CONTEXT_DEPTH = 2
 FILE_NODE_CEILING = 5_000
 DEFAULT_MAX_REFERENCES = 60
+FILE_CONTEXT_SCHEMA = "csegraph-context-v6"
 FILE_CHAR_CEILING = 2 * 1024 * 1024
 _IN_CHUNK = 400
 _ROLE_RANK = {"changed": 0, "dependent": 1, "dependency": 2}
