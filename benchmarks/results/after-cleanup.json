@@ -6,15 +6,15 @@
     "refresh": "csegraph refresh <repo> --json (after 1 appended edit)",
     "rg": "rg -n impact_context ."
   },
-  "commit": "worktree+99288ad",
+  "commit": "worktree+b727f66",
   "context": {
-    "cold_ms": 229.67,
+    "cold_ms": 226.32,
     "payload_bytes": [
-      7652,
-      7651,
-      7652,
-      7652,
-      7652
+      7860,
+      7859,
+      7859,
+      7860,
+      7860
     ],
     "runs": 5,
     "status": [
@@ -25,8 +25,8 @@
       "ready"
     ],
     "warm_ms": {
-      "median": 227.84,
-      "p95": 228.96
+      "median": 222.95,
+      "p95": 224.36
     }
   },
   "environment": {
@@ -37,84 +37,84 @@
   },
   "file_impact": {
     "1600": {
-      "candidates": 123,
-      "files_included": 2,
+      "candidates": 135,
+      "files_included": 3,
       "forms": {
         "code": 1,
-        "outline": 1,
-        "reference": 58
+        "outline": 2,
+        "reference": 57
       },
       "omitted": 3,
-      "pack_ms": 25.82,
-      "payload_bytes": 5508,
-      "references": 55,
+      "pack_ms": 26.26,
+      "payload_bytes": 5562,
+      "references": 54,
       "seed_files": 20,
       "sql_statements": 3,
       "status": "partial",
       "token_budget": 1600,
-      "tokens": 1596,
-      "traversal_ms": 3.72
+      "tokens": 1591,
+      "traversal_ms": 2.33
     },
     "4000": {
-      "candidates": 123,
-      "files_included": 5,
+      "candidates": 135,
+      "files_included": 4,
       "forms": {
-        "code": 3,
+        "code": 2,
         "outline": 2,
-        "reference": 55
+        "reference": 56
       },
-      "omitted": 2,
-      "pack_ms": 25.79,
-      "payload_bytes": 14964,
+      "omitted": 3,
+      "pack_ms": 27.54,
+      "payload_bytes": 13712,
       "references": 53,
       "seed_files": 20,
       "sql_statements": 3,
       "status": "partial",
       "token_budget": 4000,
-      "tokens": 3992,
-      "traversal_ms": 1.95
+      "tokens": 3975,
+      "traversal_ms": 2.3
     },
     "800": {
-      "candidates": 123,
+      "candidates": 135,
       "files_included": 0,
       "forms": {
         "code": 0,
         "outline": 0,
-        "reference": 49
+        "reference": 46
       },
-      "omitted": 14,
-      "pack_ms": 24.57,
-      "payload_bytes": 4060,
-      "references": 46,
+      "omitted": 17,
+      "pack_ms": 26.89,
+      "payload_bytes": 4227,
+      "references": 43,
       "seed_files": 20,
       "sql_statements": 3,
       "status": "partial",
       "token_budget": 800,
-      "tokens": 792,
-      "traversal_ms": 2.02
+      "tokens": 785,
+      "traversal_ms": 2.4
     },
     "single_file_1600": {
-      "candidates": 24,
-      "files_included": 3,
+      "candidates": 26,
+      "files_included": 2,
       "forms": {
         "code": 0,
-        "outline": 3,
-        "reference": 21
+        "outline": 2,
+        "reference": 24
       },
       "omitted": 0,
-      "pack_ms": 3.99,
-      "payload_bytes": 4546,
-      "references": 21,
+      "pack_ms": 4.73,
+      "payload_bytes": 4561,
+      "references": 24,
       "seed_files": 1,
       "sql_statements": 3,
       "status": "ready",
       "token_budget": 1600,
-      "tokens": 1590,
-      "traversal_ms": 0.26
+      "tokens": 1550,
+      "traversal_ms": 0.29
     }
   },
   "fixture": {
-    "files": 273,
+    "files": 275,
     "rg_symbol": "impact_context",
     "source": "git archive WORKTREE",
     "target": {
@@ -124,23 +124,23 @@
     }
   },
   "impact_bfs": {
-    "ms": 246.84,
-    "payload_bytes": 5548,
+    "ms": 268.16,
+    "payload_bytes": 5214,
     "seeds": 20,
-    "slices": 9,
+    "slices": 10,
     "sql_statements": 14,
     "status": "ContextStatus.READY"
   },
   "index": {
-    "cold_ms": 750.16,
+    "cold_ms": 735.07,
     "runs": 5,
     "warm_ms": {
-      "median": 723.55,
-      "p95": 748.71
+      "median": 718.52,
+      "p95": 720.11
     }
   },
   "refresh": {
-    "cold_ms": 454.32,
+    "cold_ms": 448.41,
     "runs": 5,
     "slices_pushed": [
       6,
@@ -150,13 +150,13 @@
       6
     ],
     "warm_ms": {
-      "median": 441.35,
-      "p95": 450.04
+      "median": 438.16,
+      "p95": 441.14
     }
   },
   "rg": {
-    "cold_ms": 10.28,
-    "hits": 34,
+    "cold_ms": 10.67,
+    "hits": 51,
     "runs": 5,
     "warm_ms": {
       "median": 10.16,

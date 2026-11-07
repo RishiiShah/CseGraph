@@ -9,6 +9,7 @@
       "methods": {
         "reachable": {
           "paths": [
+            "csegraph/__init__.py",
             "csegraph/_core/core/errors.py",
             "csegraph/_core/core/ids.py",
             "csegraph/_core/core/models.py",
@@ -49,6 +50,7 @@
             "tests/integration/test_context_contract.py",
             "tests/integration/test_freshness_concurrency.py",
             "tests/integration/test_freshness_shared_state.py",
+            "tests/integration/test_impact_context.py",
             "tests/integration/test_impact_indexing.py",
             "tests/integration/test_mcp_server.py",
             "tests/integration/test_migrations.py",
@@ -78,31 +80,29 @@
           "status": "ready"
         },
         "v6": {
-          "bytes": 6590,
+          "bytes": 6897,
           "forms": {
             "code": 0,
             "outline": 3,
-            "reference": 50
+            "reference": 52
           },
           "more": 0,
           "paths": [
+            "csegraph/__init__.py",
             "csegraph/_core/core/errors.py",
             "csegraph/_core/core/ids.py",
             "csegraph/_core/core/models.py",
-            "csegraph/_core/core/serializer.py",
             "csegraph/_core/graph/queries.py",
             "csegraph/_core/index/lookups.py",
             "csegraph/_core/index/refresh_plan.py",
             "csegraph/_core/index/repository.py",
             "csegraph/_core/index/resolution.py",
-            "csegraph/_core/index/schema.py",
             "csegraph/_core/index/services.py",
             "csegraph/_core/index/writer.py",
             "csegraph/_core/mcp_doctor.py",
             "csegraph/_core/mcp_install.py",
             "csegraph/_core/repo_state.py",
             "csegraph/_core/retrieval/adaptive.py",
-            "csegraph/_core/retrieval/adaptive_caps.py",
             "csegraph/_core/retrieval/adaptive_constants.py",
             "csegraph/_core/retrieval/adaptive_discovery.py",
             "csegraph/_core/retrieval/adaptive_expansion.py",
@@ -119,13 +119,13 @@
             "csegraph/_core/retrieval/token_budget.py",
             "csegraph/_core/status.py",
             "csegraph/_core/text/compression.py",
-            "csegraph/_core/text/query_tokenizer.py",
             "csegraph/_core/text/source_reader.py",
             "tests/integration/test_adaptive_context.py",
             "tests/integration/test_cascade_context.py",
             "tests/integration/test_context_contract.py",
             "tests/integration/test_freshness_concurrency.py",
             "tests/integration/test_freshness_shared_state.py",
+            "tests/integration/test_impact_context.py",
             "tests/integration/test_impact_indexing.py",
             "tests/integration/test_mcp_server.py",
             "tests/integration/test_migrations.py",
@@ -140,8 +140,8 @@
             "tools/benchmarks/agent.py",
             "tools/run_adaptive_retrieval_benchmark.py"
           ],
-          "status": "ready",
-          "tokens": 1996
+          "status": "partial",
+          "tokens": 1992
         }
       },
       "recall": {
@@ -215,7 +215,7 @@
           "status": "ready"
         },
         "v6": {
-          "bytes": 6451,
+          "bytes": 6546,
           "forms": {
             "code": 0,
             "outline": 2,
@@ -260,7 +260,7 @@
             "tests/unit/test_tokenizer_split.py"
           ],
           "status": "partial",
-          "tokens": 1996
+          "tokens": 1991
         }
       },
       "recall": {
@@ -322,6 +322,7 @@
             "tests/integration/test_freshness_concurrency.py",
             "tests/integration/test_freshness_shared_state.py",
             "tests/integration/test_graph_path_contract.py",
+            "tests/integration/test_impact_context.py",
             "tests/integration/test_impact_indexing.py",
             "tests/integration/test_migrations.py",
             "tests/integration/test_minimal_tool.py",
@@ -351,11 +352,11 @@
           "status": "ready"
         },
         "v6": {
-          "bytes": 6369,
+          "bytes": 6270,
           "forms": {
             "code": 0,
-            "outline": 4,
-            "reference": 43
+            "outline": 3,
+            "reference": 45
           },
           "more": 0,
           "paths": [
@@ -376,6 +377,7 @@
             "csegraph/_core/index/services.py",
             "csegraph/_core/index/writer.py",
             "csegraph/_core/languages/base.py",
+            "csegraph/_core/languages/registry.py",
             "csegraph/_core/languages/types.py",
             "csegraph/_core/mcp_doctor.py",
             "csegraph/_core/mcp_install.py",
@@ -383,6 +385,7 @@
             "csegraph/_core/retrieval/adaptive.py",
             "csegraph/_core/retrieval/adaptive_discovery.py",
             "csegraph/_core/retrieval/adaptive_expansion.py",
+            "csegraph/_core/retrieval/freshness/__init__.py",
             "csegraph/_core/retrieval/freshness/coordinator.py",
             "csegraph/_core/retrieval/freshness/lease.py",
             "csegraph/_core/retrieval/freshness/scan.py",
@@ -397,6 +400,7 @@
             "tests/integration/test_freshness_concurrency.py",
             "tests/integration/test_freshness_shared_state.py",
             "tests/integration/test_graph_path_contract.py",
+            "tests/integration/test_impact_context.py",
             "tests/integration/test_impact_indexing.py",
             "tests/integration/test_migrations.py",
             "tests/integration/test_minimal_tool.py",
@@ -405,8 +409,8 @@
             "tests/unit/test_compression.py",
             "tests/unit/test_renderer.py"
           ],
-          "status": "partial",
-          "tokens": 1994
+          "status": "ready",
+          "tokens": 1960
         }
       },
       "recall": {
@@ -427,6 +431,7 @@
       "methods": {
         "reachable": {
           "paths": [
+            "csegraph/__init__.py",
             "csegraph/_core/core/models.py",
             "csegraph/_core/core/serializer.py",
             "csegraph/_core/graph/queries.py",
@@ -448,7 +453,8 @@
             "tests/integration/test_graph_path_contract.py",
             "tests/integration/test_mcp_install.py",
             "tests/integration/test_mcp_resolve.py",
-            "tests/integration/test_minimal_tool.py"
+            "tests/integration/test_minimal_tool.py",
+            "tools/__init__.py"
           ]
         },
         "rg": {
@@ -464,14 +470,15 @@
           "status": "ready"
         },
         "v6": {
-          "bytes": 5683,
+          "bytes": 5651,
           "forms": {
             "code": 0,
-            "outline": 3,
+            "outline": 5,
             "reference": 19
           },
           "more": 0,
           "paths": [
+            "csegraph/__init__.py",
             "csegraph/_core/core/models.py",
             "csegraph/_core/core/serializer.py",
             "csegraph/_core/graph/queries.py",
@@ -492,7 +499,8 @@
             "tests/integration/test_graph_path_contract.py",
             "tests/integration/test_mcp_install.py",
             "tests/integration/test_mcp_resolve.py",
-            "tests/integration/test_minimal_tool.py"
+            "tests/integration/test_minimal_tool.py",
+            "tools/__init__.py"
           ],
           "status": "partial",
           "tokens": 1994
@@ -516,13 +524,34 @@
       "methods": {
         "reachable": {
           "paths": [
+            "csegraph/__init__.py",
             "csegraph/_core/core/models.py",
             "csegraph/_core/core/serializer.py",
             "csegraph/_core/mcp_doctor.py",
             "csegraph/_core/mcp_install.py",
             "csegraph/_core/mcp_resolve.py",
             "csegraph/_core/mcp_verify.py",
-            "tests/integration/test_mcp_install.py"
+            "tests/integration/test_adaptive_benchmark.py",
+            "tests/integration/test_adaptive_context.py",
+            "tests/integration/test_agent_contracts.py",
+            "tests/integration/test_canonical_language_field.py",
+            "tests/integration/test_cli.py",
+            "tests/integration/test_context_contract.py",
+            "tests/integration/test_freshness_shared_state.py",
+            "tests/integration/test_impact_context.py",
+            "tests/integration/test_impact_indexing.py",
+            "tests/integration/test_mcp_install.py",
+            "tests/integration/test_mcp_resolve.py",
+            "tests/integration/test_migrations.py",
+            "tests/integration/test_minimal_tool.py",
+            "tests/integration/test_package_layout.py",
+            "tests/integration/test_relation_filter.py",
+            "tests/integration/test_schema_version.py",
+            "tests/integration/test_typescript_indexing.py",
+            "tests/integration/test_versions.py",
+            "tests/unit/test_repo_local_paths.py",
+            "tools/__init__.py",
+            "tools/run_adaptive_retrieval_benchmark.py"
           ]
         },
         "rg": {
@@ -540,31 +569,51 @@
           "status": "ready"
         },
         "v6": {
-          "bytes": 5023,
+          "bytes": 5890,
           "forms": {
             "code": 0,
-            "outline": 2,
-            "reference": 5
+            "outline": 6,
+            "reference": 22
           },
           "more": 0,
           "paths": [
+            "csegraph/__init__.py",
             "csegraph/_core/core/models.py",
             "csegraph/_core/core/serializer.py",
             "csegraph/_core/mcp_doctor.py",
             "csegraph/_core/mcp_install.py",
             "csegraph/_core/mcp_resolve.py",
-            "csegraph/_core/mcp_verify.py",
-            "tests/integration/test_mcp_install.py"
+            "tests/integration/test_adaptive_benchmark.py",
+            "tests/integration/test_adaptive_context.py",
+            "tests/integration/test_agent_contracts.py",
+            "tests/integration/test_canonical_language_field.py",
+            "tests/integration/test_cli.py",
+            "tests/integration/test_context_contract.py",
+            "tests/integration/test_freshness_shared_state.py",
+            "tests/integration/test_impact_context.py",
+            "tests/integration/test_impact_indexing.py",
+            "tests/integration/test_mcp_install.py",
+            "tests/integration/test_mcp_resolve.py",
+            "tests/integration/test_migrations.py",
+            "tests/integration/test_minimal_tool.py",
+            "tests/integration/test_package_layout.py",
+            "tests/integration/test_relation_filter.py",
+            "tests/integration/test_schema_version.py",
+            "tests/integration/test_typescript_indexing.py",
+            "tests/integration/test_versions.py",
+            "tests/unit/test_repo_local_paths.py",
+            "tools/__init__.py",
+            "tools/run_adaptive_retrieval_benchmark.py"
           ],
-          "status": "ready",
-          "tokens": 1874
+          "status": "partial",
+          "tokens": 1998
         }
       },
       "recall": {
-        "reachable": 0.0,
+        "reachable": 1.0,
         "rg": 0.0,
         "v5": 0.0,
-        "v6": 0.0
+        "v6": 1.0
       },
       "subject": "fix: make MCP tests portable across hosts",
       "target": "_read_json",
@@ -578,6 +627,7 @@
       "methods": {
         "reachable": {
           "paths": [
+            "csegraph/__init__.py",
             "csegraph/_cli/errors.py",
             "csegraph/_core/core/errors.py",
             "csegraph/_core/core/ids.py",
@@ -610,6 +660,7 @@
             "csegraph/_core/text/query_tokenizer.py",
             "csegraph/_core/text/source_reader.py",
             "csegraph/_core/text/tokens.py",
+            "tests/integration/test_adaptive_benchmark.py",
             "tests/integration/test_context_contract.py",
             "tests/integration/test_extraction_cache.py",
             "tests/integration/test_freshness_concurrency.py",
@@ -623,6 +674,7 @@
             "tests/unit/test_discovery.py",
             "tests/unit/test_ignore.py",
             "tests/unit/test_language_registry.py",
+            "tests/unit/test_python_parser.py",
             "tests/unit/test_query_tokenizer.py",
             "tests/unit/test_runtime_exclude.py",
             "tests/unit/test_tokenizer_split.py"
@@ -643,14 +695,15 @@
           "status": "ready"
         },
         "v6": {
-          "bytes": 6507,
+          "bytes": 6646,
           "forms": {
             "code": 0,
             "outline": 3,
-            "reference": 45
+            "reference": 48
           },
           "more": 0,
           "paths": [
+            "csegraph/__init__.py",
             "csegraph/_cli/errors.py",
             "csegraph/_core/core/errors.py",
             "csegraph/_core/core/ids.py",
@@ -669,7 +722,6 @@
             "csegraph/_core/mcp_doctor.py",
             "csegraph/_core/mcp_install.py",
             "csegraph/_core/repo_state.py",
-            "csegraph/_core/retrieval/__init__.py",
             "csegraph/_core/retrieval/adaptive.py",
             "csegraph/_core/retrieval/adaptive_discovery.py",
             "csegraph/_core/retrieval/adaptive_expansion.py",
@@ -680,6 +732,7 @@
             "csegraph/_core/retrieval/token_budget.py",
             "csegraph/_core/status.py",
             "csegraph/_core/text/source_reader.py",
+            "tests/integration/test_adaptive_benchmark.py",
             "tests/integration/test_context_contract.py",
             "tests/integration/test_extraction_cache.py",
             "tests/integration/test_freshness_concurrency.py",
@@ -693,19 +746,20 @@
             "tests/unit/test_discovery.py",
             "tests/unit/test_ignore.py",
             "tests/unit/test_language_registry.py",
+            "tests/unit/test_python_parser.py",
             "tests/unit/test_query_tokenizer.py",
             "tests/unit/test_runtime_exclude.py",
             "tests/unit/test_tokenizer_split.py"
           ],
           "status": "partial",
-          "tokens": 1993
+          "tokens": 1982
         }
       },
       "recall": {
-        "reachable": 0.0,
+        "reachable": 0.5,
         "rg": 0.0,
         "v5": 0.0,
-        "v6": 0.0
+        "v6": 0.5
       },
       "subject": "refactor: make benchmarks source-driven",
       "target": "_reused_refresh_result",
@@ -720,14 +774,33 @@
       "methods": {
         "reachable": {
           "paths": [
+            "csegraph/__init__.py",
+            "csegraph/_cli/__init__.py",
             "csegraph/_core/mcp_verify.py",
             "csegraph/_core/server/app.py",
             "csegraph/_core/server/tools.py",
+            "tests/conftest.py",
+            "tests/integration/test_adaptive_context.py",
             "tests/integration/test_agent_contracts.py",
+            "tests/integration/test_canonical_language_field.py",
+            "tests/integration/test_cli.py",
+            "tests/integration/test_context_contract.py",
+            "tests/integration/test_freshness_shared_state.py",
+            "tests/integration/test_impact_context.py",
+            "tests/integration/test_impact_indexing.py",
+            "tests/integration/test_mcp_install.py",
+            "tests/integration/test_mcp_resolve.py",
             "tests/integration/test_mcp_server.py",
             "tests/integration/test_mcp_surface_guardrails.py",
+            "tests/integration/test_migrations.py",
             "tests/integration/test_minimal_tool.py",
-            "tests/integration/test_relation_filter.py"
+            "tests/integration/test_package_layout.py",
+            "tests/integration/test_relation_filter.py",
+            "tests/integration/test_schema_version.py",
+            "tests/integration/test_typescript_indexing.py",
+            "tests/integration/test_versions.py",
+            "tests/unit/test_repo_local_paths.py",
+            "tools/run_adaptive_retrieval_benchmark.py"
           ]
         },
         "rg": {
@@ -745,32 +818,50 @@
           "status": "ready"
         },
         "v6": {
-          "bytes": 5820,
+          "bytes": 6732,
           "forms": {
             "code": 1,
-            "outline": 4,
-            "reference": 3
+            "outline": 5,
+            "reference": 21
           },
           "more": 0,
           "paths": [
+            "csegraph/__init__.py",
+            "csegraph/_cli/__init__.py",
             "csegraph/_core/mcp_verify.py",
             "csegraph/_core/server/app.py",
             "csegraph/_core/server/tools.py",
+            "tests/conftest.py",
+            "tests/integration/test_adaptive_context.py",
             "tests/integration/test_agent_contracts.py",
+            "tests/integration/test_canonical_language_field.py",
+            "tests/integration/test_cli.py",
+            "tests/integration/test_context_contract.py",
+            "tests/integration/test_freshness_shared_state.py",
+            "tests/integration/test_impact_context.py",
+            "tests/integration/test_impact_indexing.py",
+            "tests/integration/test_mcp_install.py",
+            "tests/integration/test_mcp_resolve.py",
             "tests/integration/test_mcp_server.py",
             "tests/integration/test_mcp_surface_guardrails.py",
+            "tests/integration/test_migrations.py",
             "tests/integration/test_minimal_tool.py",
-            "tests/integration/test_relation_filter.py"
+            "tests/integration/test_package_layout.py",
+            "tests/integration/test_relation_filter.py",
+            "tests/integration/test_schema_version.py",
+            "tests/integration/test_typescript_indexing.py",
+            "tests/integration/test_versions.py",
+            "tests/unit/test_repo_local_paths.py"
           ],
-          "status": "ready",
-          "tokens": 1851
+          "status": "partial",
+          "tokens": 1997
         }
       },
       "recall": {
-        "reachable": 0.0,
+        "reachable": 0.5,
         "rg": 0.0,
         "v5": 0.0,
-        "v6": 0.0
+        "v6": 0.5
       },
       "subject": "refactor: remove standalone docs site",
       "target": "_help",
@@ -785,6 +876,7 @@
       "methods": {
         "reachable": {
           "paths": [
+            "csegraph/__init__.py",
             "csegraph/_cli/errors.py",
             "csegraph/_core/core/errors.py",
             "csegraph/_core/core/ids.py",
@@ -830,6 +922,7 @@
             "tests/unit/test_discovery.py",
             "tests/unit/test_ignore.py",
             "tests/unit/test_language_registry.py",
+            "tests/unit/test_python_parser.py",
             "tests/unit/test_query_tokenizer.py",
             "tests/unit/test_runtime_exclude.py",
             "tests/unit/test_tokenizer_split.py"
@@ -848,14 +941,15 @@
           "status": "ready"
         },
         "v6": {
-          "bytes": 6514,
+          "bytes": 6582,
           "forms": {
             "code": 0,
             "outline": 3,
-            "reference": 45
+            "reference": 47
           },
           "more": 0,
           "paths": [
+            "csegraph/__init__.py",
             "csegraph/_cli/errors.py",
             "csegraph/_core/core/errors.py",
             "csegraph/_core/core/ids.py",
@@ -898,12 +992,13 @@
             "tests/unit/test_discovery.py",
             "tests/unit/test_ignore.py",
             "tests/unit/test_language_registry.py",
+            "tests/unit/test_python_parser.py",
             "tests/unit/test_query_tokenizer.py",
             "tests/unit/test_runtime_exclude.py",
             "tests/unit/test_tokenizer_split.py"
           ],
           "status": "partial",
-          "tokens": 1993
+          "tokens": 1987
         }
       },
       "recall": {
@@ -924,6 +1019,7 @@
       "methods": {
         "reachable": {
           "paths": [
+            "csegraph/__init__.py",
             "csegraph/_core/core/models.py",
             "csegraph/_core/core/serializer.py",
             "csegraph/_core/graph/queries.py",
@@ -944,7 +1040,8 @@
             "tests/integration/test_graph_path_contract.py",
             "tests/integration/test_mcp_install.py",
             "tests/integration/test_mcp_resolve.py",
-            "tests/integration/test_minimal_tool.py"
+            "tests/integration/test_minimal_tool.py",
+            "tools/__init__.py"
           ]
         },
         "rg": {
@@ -960,14 +1057,15 @@
           "status": "ready"
         },
         "v6": {
-          "bytes": 5590,
+          "bytes": 5746,
           "forms": {
             "code": 0,
             "outline": 3,
-            "reference": 18
+            "reference": 20
           },
           "more": 0,
           "paths": [
+            "csegraph/__init__.py",
             "csegraph/_core/core/models.py",
             "csegraph/_core/core/serializer.py",
             "csegraph/_core/graph/queries.py",
@@ -982,7 +1080,6 @@
             "csegraph/_core/retrieval/minimal.py",
             "csegraph/_core/retrieval/token_budget.py",
             "csegraph/_core/server/app.py",
-            "csegraph/_core/server/tools.py",
             "csegraph/_core/status.py",
             "tests/integration/test_context_contract.py",
             "tests/integration/test_graph_path_contract.py",
@@ -990,8 +1087,8 @@
             "tests/integration/test_mcp_resolve.py",
             "tests/integration/test_minimal_tool.py"
           ],
-          "status": "ready",
-          "tokens": 1988
+          "status": "partial",
+          "tokens": 1997
         }
       },
       "recall": {
@@ -1012,6 +1109,8 @@
       "methods": {
         "reachable": {
           "paths": [
+            "csegraph/__init__.py",
+            "csegraph/_cli/__init__.py",
             "csegraph/_cli/__main__.py",
             "csegraph/_cli/errors.py",
             "csegraph/_cli/main.py",
@@ -1032,6 +1131,8 @@
             "csegraph/_core/graph/exports.py",
             "csegraph/_core/graph/queries.py",
             "csegraph/_core/graph/report.py",
+            "csegraph/_core/graph/review_questions.py",
+            "csegraph/_core/graph/test_gaps.py",
             "csegraph/_core/graph/tree.py",
             "csegraph/_core/graph/visual.py",
             "csegraph/_core/index/repository.py",
@@ -1049,6 +1150,7 @@
             "csegraph/_core/server/tools.py",
             "csegraph/_core/status.py",
             "tests/conftest.py",
+            "tests/integration/test_agent_contracts.py",
             "tests/integration/test_architecture.py",
             "tests/integration/test_benchmark_tokens.py",
             "tests/integration/test_canonical_language_field.py",
@@ -1062,12 +1164,14 @@
             "tests/integration/test_flows.py",
             "tests/integration/test_minimal_tool.py",
             "tests/integration/test_p5_performance.py",
+            "tests/integration/test_package_layout.py",
             "tests/integration/test_profile_config.py",
             "tests/integration/test_registry.py",
             "tests/integration/test_resolvers.py",
             "tests/integration/test_review_eval.py",
             "tests/integration/test_review_priority_surfaces.py",
             "tests/integration/test_review_questions.py",
+            "tests/integration/test_shortest_path.py",
             "tests/integration/test_status_postprocess.py",
             "tests/integration/test_test_gaps.py",
             "tests/integration/test_vulnerabilities.py",
@@ -1155,19 +1259,18 @@
           "status": "ambiguous"
         },
         "v6": {
-          "bytes": 7228,
+          "bytes": 7179,
           "forms": {
             "code": 0,
             "outline": 3,
             "reference": 57
           },
-          "more": 4,
+          "more": 11,
           "paths": [
             "csegraph/_cli/__main__.py",
             "csegraph/_cli/errors.py",
             "csegraph/_cli/main.py",
             "csegraph/_cli/renderer.py",
-            "csegraph/_core/__init__.py",
             "csegraph/_core/async_services.py",
             "csegraph/_core/benchmark.py",
             "csegraph/_core/benchmark_workflows.py",
@@ -1193,6 +1296,8 @@
             "csegraph/_core/server/app.py",
             "csegraph/_core/server/tools.py",
             "csegraph/_core/status.py",
+            "tests/conftest.py",
+            "tests/integration/test_agent_contracts.py",
             "tests/integration/test_architecture.py",
             "tests/integration/test_benchmark_tokens.py",
             "tests/integration/test_canonical_language_field.py",
@@ -1206,12 +1311,14 @@
             "tests/integration/test_flows.py",
             "tests/integration/test_minimal_tool.py",
             "tests/integration/test_p5_performance.py",
+            "tests/integration/test_package_layout.py",
             "tests/integration/test_profile_config.py",
             "tests/integration/test_registry.py",
             "tests/integration/test_resolvers.py",
             "tests/integration/test_review_eval.py",
             "tests/integration/test_review_priority_surfaces.py",
             "tests/integration/test_review_questions.py",
+            "tests/integration/test_shortest_path.py",
             "tests/integration/test_status_postprocess.py",
             "tests/integration/test_test_gaps.py",
             "tests/integration/test_vulnerabilities.py",
@@ -1222,7 +1329,7 @@
             "tools/csegraph_dev.py"
           ],
           "status": "ambiguous",
-          "tokens": 1991
+          "tokens": 1963
         }
       },
       "recall": {
@@ -1247,6 +1354,8 @@
       "methods": {
         "reachable": {
           "paths": [
+            "csegraph/__init__.py",
+            "csegraph/_cli/__init__.py",
             "csegraph/_cli/main.py",
             "csegraph/_core/__init__.py",
             "csegraph/_core/async_services.py",
@@ -1261,6 +1370,7 @@
             "csegraph/_core/graph/architecture.py",
             "csegraph/_core/graph/embeddings.py",
             "csegraph/_core/graph/exports.py",
+            "csegraph/_core/graph/flows.py",
             "csegraph/_core/graph/queries.py",
             "csegraph/_core/graph/report.py",
             "csegraph/_core/graph/resolvers.py",
@@ -1316,11 +1426,13 @@
             "tests/integration/test_review_priority_surfaces.py",
             "tests/integration/test_review_questions.py",
             "tests/integration/test_session_state.py",
+            "tests/integration/test_shortest_path.py",
             "tests/integration/test_status_postprocess.py",
             "tests/integration/test_test_gaps.py",
             "tests/integration/test_vulnerabilities.py",
             "tests/unit/test_repo_local_paths.py",
-            "tools/check_benchmark_regression.py"
+            "tools/check_benchmark_regression.py",
+            "tools/csegraph_dev.py"
           ]
         },
         "rg": {
@@ -1345,13 +1457,13 @@
           "status": "ready"
         },
         "v6": {
-          "bytes": 6957,
+          "bytes": 6871,
           "forms": {
             "code": 0,
-            "outline": 1,
-            "reference": 59
+            "outline": 3,
+            "reference": 57
           },
-          "more": 14,
+          "more": 19,
           "paths": [
             "csegraph/_cli/main.py",
             "csegraph/_core/__init__.py",
@@ -1362,9 +1474,6 @@
             "csegraph/_core/core/paths.py",
             "csegraph/_core/corpus_health.py",
             "csegraph/_core/daemon.py",
-            "csegraph/_core/graph/architecture.py",
-            "csegraph/_core/graph/embeddings.py",
-            "csegraph/_core/graph/exports.py",
             "csegraph/_core/graph/queries.py",
             "csegraph/_core/graph/report.py",
             "csegraph/_core/graph/tree.py",
@@ -1402,17 +1511,21 @@
             "tests/integration/test_minimal_staleness.py",
             "tests/integration/test_minimal_tool.py",
             "tests/integration/test_p5_performance.py",
+            "tests/integration/test_registry.py",
             "tests/integration/test_relation_filter.py",
             "tests/integration/test_resolvers.py",
+            "tests/integration/test_review_eval.py",
             "tests/integration/test_review_findings.py",
             "tests/integration/test_review_priority_surfaces.py",
+            "tests/integration/test_review_questions.py",
             "tests/integration/test_session_state.py",
+            "tests/integration/test_shortest_path.py",
             "tests/integration/test_status_postprocess.py",
             "tests/unit/test_repo_local_paths.py",
             "tools/check_benchmark_regression.py"
           ],
           "status": "partial",
-          "tokens": 1987
+          "tokens": 1997
         }
       },
       "recall": {
@@ -1436,6 +1549,8 @@
       "methods": {
         "reachable": {
           "paths": [
+            "csegraph/__init__.py",
+            "csegraph/_cli/__init__.py",
             "csegraph/_cli/__main__.py",
             "csegraph/_cli/errors.py",
             "csegraph/_cli/main.py",
@@ -1456,6 +1571,8 @@
             "csegraph/_core/graph/exports.py",
             "csegraph/_core/graph/queries.py",
             "csegraph/_core/graph/report.py",
+            "csegraph/_core/graph/review_questions.py",
+            "csegraph/_core/graph/test_gaps.py",
             "csegraph/_core/graph/tree.py",
             "csegraph/_core/graph/visual.py",
             "csegraph/_core/index/repository.py",
@@ -1473,6 +1590,7 @@
             "csegraph/_core/server/tools.py",
             "csegraph/_core/status.py",
             "tests/conftest.py",
+            "tests/integration/test_agent_contracts.py",
             "tests/integration/test_architecture.py",
             "tests/integration/test_benchmark_tokens.py",
             "tests/integration/test_canonical_language_field.py",
@@ -1485,12 +1603,14 @@
             "tests/integration/test_flows.py",
             "tests/integration/test_minimal_tool.py",
             "tests/integration/test_p5_performance.py",
+            "tests/integration/test_package_layout.py",
             "tests/integration/test_profile_config.py",
             "tests/integration/test_registry.py",
             "tests/integration/test_resolvers.py",
             "tests/integration/test_review_eval.py",
             "tests/integration/test_review_priority_surfaces.py",
             "tests/integration/test_review_questions.py",
+            "tests/integration/test_shortest_path.py",
             "tests/integration/test_status_postprocess.py",
             "tests/integration/test_test_gaps.py",
             "tests/integration/test_vulnerabilities.py",
@@ -1577,28 +1697,25 @@
           "status": "ambiguous"
         },
         "v6": {
-          "bytes": 7001,
+          "bytes": 7228,
           "forms": {
             "code": 0,
             "outline": 3,
             "reference": 57
           },
-          "more": 3,
+          "more": 10,
           "paths": [
             "csegraph/_cli/__main__.py",
             "csegraph/_cli/errors.py",
             "csegraph/_cli/main.py",
             "csegraph/_cli/renderer.py",
-            "csegraph/_core/__init__.py",
             "csegraph/_core/async_services.py",
             "csegraph/_core/benchmark.py",
             "csegraph/_core/benchmark_workflows.py",
             "csegraph/_core/config/profiles.py",
-            "csegraph/_core/core/errors.py",
             "csegraph/_core/core/models.py",
             "csegraph/_core/core/paths.py",
             "csegraph/_core/corpus_health.py",
-            "csegraph/_core/cse/metrics.py",
             "csegraph/_core/daemon.py",
             "csegraph/_core/graph/architecture.py",
             "csegraph/_core/graph/embeddings.py",
@@ -1617,7 +1734,7 @@
             "csegraph/_core/server/app.py",
             "csegraph/_core/server/tools.py",
             "csegraph/_core/status.py",
-            "tests/conftest.py",
+            "tests/integration/test_agent_contracts.py",
             "tests/integration/test_architecture.py",
             "tests/integration/test_benchmark_tokens.py",
             "tests/integration/test_canonical_language_field.py",
@@ -1630,15 +1747,16 @@
             "tests/integration/test_flows.py",
             "tests/integration/test_minimal_tool.py",
             "tests/integration/test_p5_performance.py",
+            "tests/integration/test_package_layout.py",
             "tests/integration/test_profile_config.py",
             "tests/integration/test_registry.py",
             "tests/integration/test_resolvers.py",
             "tests/integration/test_review_eval.py",
             "tests/integration/test_review_priority_surfaces.py",
             "tests/integration/test_review_questions.py",
+            "tests/integration/test_shortest_path.py",
             "tests/integration/test_status_postprocess.py",
             "tests/integration/test_test_gaps.py",
-            "tests/integration/test_vulnerabilities.py",
             "tests/unit/test_cli_logging.py",
             "tests/unit/test_renderer.py",
             "tests/unit/test_repo_local_paths.py",
@@ -1646,7 +1764,7 @@
             "tools/csegraph_dev.py"
           ],
           "status": "ambiguous",
-          "tokens": 1989
+          "tokens": 1996
         }
       },
       "recall": {
@@ -1669,13 +1787,49 @@
       "methods": {
         "reachable": {
           "paths": [
+            "csegraph/__init__.py",
+            "csegraph/_core/__init__.py",
             "csegraph/_core/benchmark.py",
             "csegraph/_core/core/models.py",
             "csegraph/_core/core/serializer.py",
+            "tests/integration/test_agent_contracts.py",
             "tests/integration/test_agent_workflow_benchmark.py",
             "tests/integration/test_benchmark_tokens.py",
+            "tests/integration/test_byte_cap.py",
+            "tests/integration/test_cache.py",
+            "tests/integration/test_canonical_language_field.py",
+            "tests/integration/test_cli.py",
+            "tests/integration/test_communities.py",
+            "tests/integration/test_context_confidence_and_profile.py",
+            "tests/integration/test_context_contract.py",
             "tests/integration/test_context_quality_corpus.py",
+            "tests/integration/test_csegraph_report.py",
             "tests/integration/test_csegraph_sdk.py",
+            "tests/integration/test_exports.py",
+            "tests/integration/test_fixes_regression.py",
+            "tests/integration/test_git_hooks.py",
+            "tests/integration/test_inspect_and_visual_graph.py",
+            "tests/integration/test_lsp.py",
+            "tests/integration/test_mcp_install.py",
+            "tests/integration/test_mcp_resolve.py",
+            "tests/integration/test_mcp_server.py",
+            "tests/integration/test_minimal_staleness.py",
+            "tests/integration/test_minimal_tool.py",
+            "tests/integration/test_package_layout.py",
+            "tests/integration/test_registry.py",
+            "tests/integration/test_relation_filter.py",
+            "tests/integration/test_review_findings.py",
+            "tests/integration/test_schema_version.py",
+            "tests/integration/test_session_state.py",
+            "tests/integration/test_shortest_path.py",
+            "tests/integration/test_status_postprocess.py",
+            "tests/integration/test_target_disambiguation.py",
+            "tests/integration/test_tree_export.py",
+            "tests/integration/test_typescript_indexing.py",
+            "tests/integration/test_versions.py",
+            "tests/integration/test_watch.py",
+            "tests/unit/test_language_plugins.py",
+            "tests/unit/test_repo_local_paths.py",
             "tools/check_benchmark_regression.py"
           ]
         },
@@ -1692,32 +1846,66 @@
           "status": "ready"
         },
         "v6": {
-          "bytes": 4911,
+          "bytes": 7599,
           "forms": {
             "code": 1,
-            "outline": 2,
-            "reference": 5
+            "outline": 1,
+            "reference": 42
           },
           "more": 0,
           "paths": [
+            "csegraph/__init__.py",
             "csegraph/_core/benchmark.py",
             "csegraph/_core/core/models.py",
-            "csegraph/_core/core/serializer.py",
+            "tests/integration/test_agent_contracts.py",
             "tests/integration/test_agent_workflow_benchmark.py",
             "tests/integration/test_benchmark_tokens.py",
+            "tests/integration/test_byte_cap.py",
+            "tests/integration/test_cache.py",
+            "tests/integration/test_canonical_language_field.py",
+            "tests/integration/test_cli.py",
+            "tests/integration/test_communities.py",
+            "tests/integration/test_context_confidence_and_profile.py",
+            "tests/integration/test_context_contract.py",
             "tests/integration/test_context_quality_corpus.py",
+            "tests/integration/test_csegraph_report.py",
             "tests/integration/test_csegraph_sdk.py",
+            "tests/integration/test_exports.py",
+            "tests/integration/test_fixes_regression.py",
+            "tests/integration/test_git_hooks.py",
+            "tests/integration/test_inspect_and_visual_graph.py",
+            "tests/integration/test_lsp.py",
+            "tests/integration/test_mcp_install.py",
+            "tests/integration/test_mcp_resolve.py",
+            "tests/integration/test_mcp_server.py",
+            "tests/integration/test_minimal_staleness.py",
+            "tests/integration/test_minimal_tool.py",
+            "tests/integration/test_package_layout.py",
+            "tests/integration/test_registry.py",
+            "tests/integration/test_relation_filter.py",
+            "tests/integration/test_review_findings.py",
+            "tests/integration/test_schema_version.py",
+            "tests/integration/test_session_state.py",
+            "tests/integration/test_shortest_path.py",
+            "tests/integration/test_status_postprocess.py",
+            "tests/integration/test_target_disambiguation.py",
+            "tests/integration/test_tree_export.py",
+            "tests/integration/test_typescript_indexing.py",
+            "tests/integration/test_versions.py",
+            "tests/integration/test_watch.py",
+            "tests/unit/test_language_plugins.py",
+            "tests/unit/test_repo_local_paths.py",
             "tools/check_benchmark_regression.py"
           ],
-          "status": "ready",
-          "tokens": 1397
+          "status": "partial",
+          "tokens": 1997
         }
       },
       "recall": {
-        "reachable": 0.0,
+        "reachable": 1.0,
         "rg": 0.0,
         "v5": 0.0,
-        "v6": 0.0
+        "v6": 1.0
       },
       "subject": "Document auto profile benchmark results",
       "target": "test_context_quality_corpus_hit_rate",
@@ -1731,6 +1919,8 @@
       "methods": {
         "reachable": {
           "paths": [
+            "csegraph/__init__.py",
+            "csegraph/_cli/__init__.py",
             "csegraph/_cli/__main__.py",
             "csegraph/_cli/errors.py",
             "csegraph/_cli/main.py",
@@ -1738,8 +1928,12 @@
             "csegraph/_core/config/profiles.py",
             "csegraph/_core/core/models.py",
             "csegraph/_core/core/paths.py",
+            "csegraph/_core/index/services.py",
             "csegraph/_core/postprocess.py",
+            "csegraph/_core/status.py",
             "tests/integration/test_cli.py",
+            "tests/integration/test_package_layout.py",
+            "tests/integration/test_status_postprocess.py",
             "tests/unit/test_cli_logging.py",
             "tests/unit/test_renderer.py",
             "tools/csegraph_dev.py"
@@ -1759,14 +1953,16 @@
           "status": "ready"
         },
         "v6": {
-          "bytes": 5559,
+          "bytes": 5661,
           "forms": {
             "code": 0,
             "outline": 3,
-            "reference": 9
+            "reference": 15
           },
           "more": 0,
           "paths": [
+            "csegraph/__init__.py",
+            "csegraph/_cli/__init__.py",
             "csegraph/_cli/__main__.py",
             "csegraph/_cli/errors.py",
             "csegraph/_cli/main.py",
@@ -1774,21 +1970,25 @@
             "csegraph/_core/config/profiles.py",
             "csegraph/_core/core/models.py",
             "csegraph/_core/core/paths.py",
+            "csegraph/_core/index/services.py",
             "csegraph/_core/postprocess.py",
+            "csegraph/_core/status.py",
             "tests/integration/test_cli.py",
+            "tests/integration/test_package_layout.py",
+            "tests/integration/test_status_postprocess.py",
             "tests/unit/test_cli_logging.py",
             "tests/unit/test_renderer.py",
             "tools/csegraph_dev.py"
           ],
           "status": "ready",
-          "tokens": 1985
+          "tokens": 1983
         }
       },
       "recall": {
-        "reachable": 0.333,
+        "reachable": 0.667,
         "rg": 0.0,
         "v5": 0.0,
-        "v6": 0.333
+        "v6": 0.667
       },
       "subject": "Warn on missing grammars",
       "target": "render_json",
@@ -1804,6 +2004,8 @@
       "methods": {
         "reachable": {
           "paths": [
+            "csegraph/__init__.py",
+            "csegraph/_cli/__init__.py",
             "csegraph/_cli/__main__.py",
             "csegraph/_cli/errors.py",
             "csegraph/_cli/main.py",
@@ -1824,6 +2026,8 @@
             "csegraph/_core/graph/exports.py",
             "csegraph/_core/graph/queries.py",
             "csegraph/_core/graph/report.py",
+            "csegraph/_core/graph/review_questions.py",
+            "csegraph/_core/graph/test_gaps.py",
             "csegraph/_core/graph/tree.py",
             "csegraph/_core/graph/visual.py",
             "csegraph/_core/index/repository.py",
@@ -1851,12 +2055,14 @@
             "tests/integration/test_flows.py",
             "tests/integration/test_minimal_tool.py",
             "tests/integration/test_p5_performance.py",
+            "tests/integration/test_package_layout.py",
             "tests/integration/test_profile_config.py",
             "tests/integration/test_registry.py",
             "tests/integration/test_resolvers.py",
             "tests/integration/test_review_eval.py",
             "tests/integration/test_review_priority_surfaces.py",
             "tests/integration/test_review_questions.py",
+            "tests/integration/test_shortest_path.py",
             "tests/integration/test_status_postprocess.py",
             "tests/integration/test_test_gaps.py",
             "tests/integration/test_vulnerabilities.py",
@@ -1932,14 +2138,16 @@
           "status": "ambiguous"
         },
         "v6": {
-          "bytes": 7227,
+          "bytes": 7205,
           "forms": {
             "code": 0,
             "outline": 4,
             "reference": 56
           },
-          "more": 0,
+          "more": 6,
           "paths": [
+            "csegraph/__init__.py",
+            "csegraph/_cli/__init__.py",
             "csegraph/_cli/__main__.py",
             "csegraph/_cli/errors.py",
             "csegraph/_cli/main.py",
@@ -1953,7 +2161,6 @@
             "csegraph/_core/core/models.py",
             "csegraph/_core/core/paths.py",
             "csegraph/_core/corpus_health.py",
-            "csegraph/_core/cse/metrics.py",
             "csegraph/_core/daemon.py",
             "csegraph/_core/graph/architecture.py",
             "csegraph/_core/graph/embeddings.py",
@@ -1962,9 +2169,7 @@
             "csegraph/_core/graph/report.py",
             "csegraph/_core/graph/tree.py",
             "csegraph/_core/graph/visual.py",
-            "csegraph/_core/index/repository.py",
             "csegraph/_core/index/services.py",
-            "csegraph/_core/languages/base.py",
             "csegraph/_core/mcp_install.py",
             "csegraph/_core/postprocess.py",
             "csegraph/_core/registry.py",
@@ -1985,12 +2190,14 @@
             "tests/integration/test_flows.py",
             "tests/integration/test_minimal_tool.py",
             "tests/integration/test_p5_performance.py",
+            "tests/integration/test_package_layout.py",
             "tests/integration/test_profile_config.py",
             "tests/integration/test_registry.py",
             "tests/integration/test_resolvers.py",
             "tests/integration/test_review_eval.py",
             "tests/integration/test_review_priority_surfaces.py",
             "tests/integration/test_review_questions.py",
+            "tests/integration/test_shortest_path.py",
             "tests/integration/test_status_postprocess.py",
             "tests/integration/test_test_gaps.py",
             "tests/integration/test_vulnerabilities.py",
@@ -2000,7 +2207,7 @@
             "tools/csegraph_dev.py"
           ],
           "status": "ambiguous",
-          "tokens": 1999
+          "tokens": 1993
         }
       },
       "recall": {
@@ -2021,6 +2228,8 @@
       "methods": {
         "reachable": {
           "paths": [
+            "csegraph/__init__.py",
+            "csegraph/_cli/__init__.py",
             "csegraph/_cli/__main__.py",
             "csegraph/_cli/errors.py",
             "csegraph/_cli/main.py",
@@ -2041,6 +2250,8 @@
             "csegraph/_core/graph/exports.py",
             "csegraph/_core/graph/queries.py",
             "csegraph/_core/graph/report.py",
+            "csegraph/_core/graph/review_questions.py",
+            "csegraph/_core/graph/test_gaps.py",
             "csegraph/_core/graph/tree.py",
             "csegraph/_core/graph/visual.py",
             "csegraph/_core/index/repository.py",
@@ -2068,12 +2279,14 @@
             "tests/integration/test_flows.py",
             "tests/integration/test_minimal_tool.py",
             "tests/integration/test_p5_performance.py",
+            "tests/integration/test_package_layout.py",
             "tests/integration/test_profile_config.py",
             "tests/integration/test_registry.py",
             "tests/integration/test_resolvers.py",
             "tests/integration/test_review_eval.py",
             "tests/integration/test_review_priority_surfaces.py",
             "tests/integration/test_review_questions.py",
+            "tests/integration/test_shortest_path.py",
             "tests/integration/test_status_postprocess.py",
             "tests/integration/test_test_gaps.py",
             "tests/integration/test_vulnerabilities.py",
@@ -2148,14 +2361,16 @@
           "status": "ambiguous"
         },
         "v6": {
-          "bytes": 7206,
+          "bytes": 7183,
           "forms": {
             "code": 0,
             "outline": 4,
             "reference": 56
           },
-          "more": 0,
+          "more": 6,
           "paths": [
+            "csegraph/__init__.py",
+            "csegraph/_cli/__init__.py",
             "csegraph/_cli/__main__.py",
             "csegraph/_cli/errors.py",
             "csegraph/_cli/main.py",
@@ -2169,7 +2384,6 @@
             "csegraph/_core/core/models.py",
             "csegraph/_core/core/paths.py",
             "csegraph/_core/corpus_health.py",
-            "csegraph/_core/cse/metrics.py",
             "csegraph/_core/daemon.py",
             "csegraph/_core/graph/architecture.py",
             "csegraph/_core/graph/embeddings.py",
@@ -2178,9 +2392,7 @@
             "csegraph/_core/graph/report.py",
             "csegraph/_core/graph/tree.py",
             "csegraph/_core/graph/visual.py",
-            "csegraph/_core/index/repository.py",
             "csegraph/_core/index/services.py",
-            "csegraph/_core/languages/base.py",
             "csegraph/_core/mcp_install.py",
             "csegraph/_core/postprocess.py",
             "csegraph/_core/registry.py",
@@ -2201,12 +2413,14 @@
             "tests/integration/test_flows.py",
             "tests/integration/test_minimal_tool.py",
             "tests/integration/test_p5_performance.py",
+            "tests/integration/test_package_layout.py",
             "tests/integration/test_profile_config.py",
             "tests/integration/test_registry.py",
             "tests/integration/test_resolvers.py",
             "tests/integration/test_review_eval.py",
             "tests/integration/test_review_priority_surfaces.py",
             "tests/integration/test_review_questions.py",
+            "tests/integration/test_shortest_path.py",
             "tests/integration/test_status_postprocess.py",
             "tests/integration/test_test_gaps.py",
             "tests/integration/test_vulnerabilities.py",
@@ -2216,7 +2430,7 @@
             "tools/csegraph_dev.py"
           ],
           "status": "ambiguous",
-          "tokens": 1999
+          "tokens": 1993
         }
       },
       "recall": {
@@ -2237,6 +2451,8 @@
       "methods": {
         "reachable": {
           "paths": [
+            "csegraph/__init__.py",
+            "csegraph/_cli/__init__.py",
             "csegraph/_cli/__main__.py",
             "csegraph/_cli/errors.py",
             "csegraph/_cli/main.py",
@@ -2257,6 +2473,8 @@
             "csegraph/_core/graph/exports.py",
             "csegraph/_core/graph/queries.py",
             "csegraph/_core/graph/report.py",
+            "csegraph/_core/graph/review_questions.py",
+            "csegraph/_core/graph/test_gaps.py",
             "csegraph/_core/graph/tree.py",
             "csegraph/_core/graph/visual.py",
             "csegraph/_core/index/repository.py",
@@ -2284,12 +2502,14 @@
             "tests/integration/test_flows.py",
             "tests/integration/test_minimal_tool.py",
             "tests/integration/test_p5_performance.py",
+            "tests/integration/test_package_layout.py",
             "tests/integration/test_profile_config.py",
             "tests/integration/test_registry.py",
             "tests/integration/test_resolvers.py",
             "tests/integration/test_review_eval.py",
             "tests/integration/test_review_priority_surfaces.py",
             "tests/integration/test_review_questions.py",
+            "tests/integration/test_shortest_path.py",
             "tests/integration/test_status_postprocess.py",
             "tests/integration/test_test_gaps.py",
             "tests/integration/test_vulnerabilities.py",
@@ -2364,14 +2584,16 @@
           "status": "ambiguous"
         },
         "v6": {
-          "bytes": 7208,
+          "bytes": 7186,
           "forms": {
             "code": 0,
             "outline": 4,
             "reference": 56
           },
-          "more": 0,
+          "more": 6,
           "paths": [
+            "csegraph/__init__.py",
+            "csegraph/_cli/__init__.py",
             "csegraph/_cli/__main__.py",
             "csegraph/_cli/errors.py",
             "csegraph/_cli/main.py",
@@ -2385,7 +2607,6 @@
             "csegraph/_core/core/models.py",
             "csegraph/_core/core/paths.py",
             "csegraph/_core/corpus_health.py",
-            "csegraph/_core/cse/metrics.py",
             "csegraph/_core/daemon.py",
             "csegraph/_core/graph/architecture.py",
             "csegraph/_core/graph/embeddings.py",
@@ -2394,9 +2615,7 @@
             "csegraph/_core/graph/report.py",
             "csegraph/_core/graph/tree.py",
             "csegraph/_core/graph/visual.py",
-            "csegraph/_core/index/repository.py",
             "csegraph/_core/index/services.py",
-            "csegraph/_core/languages/base.py",
             "csegraph/_core/mcp_install.py",
             "csegraph/_core/postprocess.py",
             "csegraph/_core/registry.py",
@@ -2417,12 +2636,14 @@
             "tests/integration/test_flows.py",
             "tests/integration/test_minimal_tool.py",
             "tests/integration/test_p5_performance.py",
+            "tests/integration/test_package_layout.py",
             "tests/integration/test_profile_config.py",
             "tests/integration/test_registry.py",
             "tests/integration/test_resolvers.py",
             "tests/integration/test_review_eval.py",
             "tests/integration/test_review_priority_surfaces.py",
             "tests/integration/test_review_questions.py",
+            "tests/integration/test_shortest_path.py",
             "tests/integration/test_status_postprocess.py",
             "tests/integration/test_test_gaps.py",
             "tests/integration/test_vulnerabilities.py",
@@ -2432,14 +2653,14 @@
             "tools/csegraph_dev.py"
           ],
           "status": "ambiguous",
-          "tokens": 1999
+          "tokens": 1993
         }
       },
       "recall": {
         "reachable": 0.8,
         "rg": 0.4,
         "v5": 0.0,
-        "v6": 0.8
+        "v6": 0.6
       },
       "subject": "feat: support monorepo include roots",
       "target": "main",
@@ -2457,6 +2678,8 @@
       "methods": {
         "reachable": {
           "paths": [
+            "csegraph/__init__.py",
+            "csegraph/_cli/__init__.py",
             "csegraph/_cli/__main__.py",
             "csegraph/_cli/errors.py",
             "csegraph/_cli/main.py",
@@ -2476,6 +2699,8 @@
             "csegraph/_core/graph/exports.py",
             "csegraph/_core/graph/queries.py",
             "csegraph/_core/graph/report.py",
+            "csegraph/_core/graph/review_questions.py",
+            "csegraph/_core/graph/test_gaps.py",
             "csegraph/_core/graph/tree.py",
             "csegraph/_core/graph/visual.py",
             "csegraph/_core/index/repository.py",
@@ -2503,12 +2728,14 @@
             "tests/integration/test_flows.py",
             "tests/integration/test_minimal_tool.py",
             "tests/integration/test_p5_performance.py",
+            "tests/integration/test_package_layout.py",
             "tests/integration/test_profile_config.py",
             "tests/integration/test_registry.py",
             "tests/integration/test_resolvers.py",
             "tests/integration/test_review_eval.py",
             "tests/integration/test_review_priority_surfaces.py",
             "tests/integration/test_review_questions.py",
+            "tests/integration/test_shortest_path.py",
             "tests/integration/test_status_postprocess.py",
             "tests/integration/test_test_gaps.py",
             "tests/integration/test_vulnerabilities.py",
@@ -2578,14 +2805,16 @@
           "status": "ready"
         },
         "v6": {
-          "bytes": 6490,
+          "bytes": 6894,
           "forms": {
             "code": 0,
-            "outline": 4,
-            "reference": 54
+            "outline": 2,
+            "reference": 58
           },
-          "more": 0,
+          "more": 4,
           "paths": [
+            "csegraph/__init__.py",
+            "csegraph/_cli/__init__.py",
             "csegraph/_cli/__main__.py",
             "csegraph/_cli/errors.py",
             "csegraph/_cli/main.py",
@@ -2598,7 +2827,6 @@
             "csegraph/_core/core/models.py",
             "csegraph/_core/core/paths.py",
             "csegraph/_core/corpus_health.py",
-            "csegraph/_core/cse/metrics.py",
             "csegraph/_core/daemon.py",
             "csegraph/_core/graph/architecture.py",
             "csegraph/_core/graph/embeddings.py",
@@ -2607,10 +2835,7 @@
             "csegraph/_core/graph/report.py",
             "csegraph/_core/graph/tree.py",
             "csegraph/_core/graph/visual.py",
-            "csegraph/_core/index/repository.py",
             "csegraph/_core/index/services.py",
-            "csegraph/_core/languages/base.py",
-            "csegraph/_core/languages/registry.py",
             "csegraph/_core/mcp_install.py",
             "csegraph/_core/postprocess.py",
             "csegraph/_core/registry.py",
@@ -2631,12 +2856,14 @@
             "tests/integration/test_flows.py",
             "tests/integration/test_minimal_tool.py",
             "tests/integration/test_p5_performance.py",
+            "tests/integration/test_package_layout.py",
             "tests/integration/test_profile_config.py",
             "tests/integration/test_registry.py",
             "tests/integration/test_resolvers.py",
             "tests/integration/test_review_eval.py",
             "tests/integration/test_review_priority_surfaces.py",
             "tests/integration/test_review_questions.py",
+            "tests/integration/test_shortest_path.py",
             "tests/integration/test_status_postprocess.py",
             "tests/integration/test_test_gaps.py",
             "tests/integration/test_vulnerabilities.py",
@@ -2645,7 +2872,7 @@
             "tools/csegraph_dev.py"
           ],
           "status": "partial",
-          "tokens": 1998
+          "tokens": 1994
         }
       },
       "recall": {
@@ -2665,8 +2892,8 @@
   ],
   "summary": {
     "reachable": {
-      "full_recall_commits": 6,
-      "mean_recall": 0.511
+      "full_recall_commits": 8,
+      "mean_recall": 0.696
     },
     "rg": {
       "full_recall_commits": 3,
@@ -2681,13 +2908,13 @@
       "ready": 13
     },
     "v6": {
-      "full_recall_commits": 6,
-      "mean_recall": 0.511
+      "full_recall_commits": 8,
+      "mean_recall": 0.685
     },
     "v6_status": {
       "ambiguous": 5,
-      "partial": 7,
-      "ready": 6
+      "partial": 11,
+      "ready": 2
     }
   }
 }
