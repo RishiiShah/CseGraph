@@ -50,6 +50,57 @@ def render_refresh_summary(payload: dict[str, Any]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def render_file_context_markdown(payload: dict[str, Any]) -> str:
+    """Render csegraph-context-v6 (file mode) as Markdown for an agent prompt."""
+
+    if payload.get("schema_version") != "csegraph-context-v6":
+        raise ValueError("Only csegraph-context-v6 can be rendered here")
+    target = payload.get("target") or {}
+    lines = [
+        "# csegraph context",
+        "",
+        f"Status: `{payload.get('status', '')}`  ",
+        f"Tokens: {payload.get('tokens', 0)} / {payload.get('token_budget', 0)}",
+        "",
+    ]
+    if target:
+        location = _location(target.get("path"), target.get("lines"))
+        lines.extend([f"Target: `{target.get('id', '')}` at `{location}`", ""])
+        if target.get("code"):
+            lines.extend(["```", str(target["code"]).rstrip("\n"), "```", ""])
+    for candidate in payload.get("candidates") or []:
+        lines.append(f"- Candidate `{candidate.get('id', '')}` in `{candidate.get('path', '')}`")
+    if payload.get("candidates"):
+        lines.append("")
+    for item in payload.get("files") or []:
+        lines.extend([f"## {item.get('form', '')}: `{item.get('path', '')}`", ""])
+        lines.append(f"Role: {item.get('role', '')}, distance {item.get('distance', 0)}")
+        if item.get("form") == "code":
+            lines.extend(["", "```", item.get("code", "").rstrip("\n"), "```"])
+        elif item.get("form") == "outline":
+            for entry in item.get("outline") or []:
+                start, end = entry.get("lines", [0, 0])
+                lines.append(f"- `{entry.get('signature', '')}` L{start}-{end}")
+        lines.append("")
+    references = payload.get("references") or []
+    if references:
+        lines.extend(["## References", ""])
+        lines.extend(f"- `{line}`" for line in references)
+        lines.append("")
+    more = payload.get("more") or {}
+    if more.get("count"):
+        by_distance = ", ".join(
+            f"distance {key}: {value}" for key, value in sorted(more.get("by_distance", {}).items())
+        )
+        lines.extend(["## More", "", f"- {more['count']} files not listed ({by_distance})", ""])
+    omitted = payload.get("omitted") or []
+    if omitted:
+        lines.extend(["## Omitted", ""])
+        lines.extend(f"- `{item.get('path', '')}`: {item.get('reason', '')}" for item in omitted)
+        lines.append("")
+    return "\n".join(lines).rstrip() + "\n"
+
+
 def render_context_markdown(payload: dict[str, Any]) -> str:
     if payload.get("schema_version") != "csegraph-context-v5":
         raise ValueError("Only csegraph-context-v5 can be rendered")

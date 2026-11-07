@@ -88,21 +88,23 @@ def _dispatch_tool(name: str, arguments: dict[str, Any]) -> Any:
     if name == "csegraph_context":
         from csegraph._core.core.models import ContextRequest
         from csegraph._core.retrieval.context import ContextService
+        from csegraph._core.retrieval.file_context import FileContextService
 
         repo = arguments["repo"]
-        return to_dict(
-            ContextService(_db_path(repo)).retrieve(
-                ContextRequest(
-                    repo=repo,
-                    task=arguments["task"],
-                    target=arguments.get("target"),
-                    task_kind=arguments.get("task_kind", "auto"),
-                    token_budget=arguments.get("token_budget", 800),
-                    source_mode=arguments.get("source_mode", "auto"),
-                    diagnostic=arguments.get("diagnostic", False),
-                )
-            )
+        contract = arguments.get("contract", "file")
+        request = ContextRequest(
+            repo=repo,
+            task=arguments["task"],
+            target=arguments.get("target"),
+            task_kind=arguments.get("task_kind", "auto"),
+            token_budget=arguments.get("token_budget"),
+            source_mode=arguments.get("source_mode", "auto"),
+            diagnostic=arguments.get("diagnostic", False),
+            contract=contract,
         )
+        if contract == "file":
+            return FileContextService(_db_path(repo)).retrieve(request)
+        return to_dict(ContextService(_db_path(repo)).retrieve(request))
 
     if name == "csegraph_graph":
         from csegraph._core.graph.queries import GraphQueryService
