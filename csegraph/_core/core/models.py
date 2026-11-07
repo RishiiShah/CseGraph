@@ -55,9 +55,11 @@ class ContextRequest:
     repo: Optional[str] = None
     target: Optional[str] = None
     task_kind: str = "auto"
-    token_budget: int = 800
+    # None resolves per contract: 2000 for "file", 800 for "symbol".
+    token_budget: Optional[int] = None
     source_mode: str = "auto"
     diagnostic: bool = False
+    contract: str = "file"
 
 
 @dataclass

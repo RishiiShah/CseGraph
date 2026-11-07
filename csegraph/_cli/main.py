@@ -88,7 +88,18 @@ def _build_parser() -> argparse.ArgumentParser:
         choices=("auto", "edit", "understand", "review", "test-impact"),
         default="auto",
     )
-    context.add_argument("--token-budget", type=int, default=800)
+    context.add_argument(
+        "--contract",
+        choices=("file", "symbol"),
+        default="file",
+        help="file: whole-file context (v6, default). symbol: legacy symbol slices (v5).",
+    )
+    context.add_argument(
+        "--token-budget",
+        type=int,
+        default=None,
+        help="Whole-response token budget. Default: 2000 for file, 800 for symbol.",
+    )
     context.add_argument(
         "--source-mode",
         choices=("auto", "always", "never"),
@@ -194,18 +205,21 @@ def _dispatch(args: argparse.Namespace) -> Any:
     if args.command == "context":
         from csegraph._core.core.models import ContextRequest
         from csegraph._core.retrieval.context import ContextService
+        from csegraph._core.retrieval.file_context import FileContextService
 
-        return ContextService(db_path).retrieve(
-            ContextRequest(
-                task=args.task,
-                repo=repo,
-                target=args.target,
-                task_kind=args.task_kind,
-                token_budget=args.token_budget,
-                source_mode=args.source_mode,
-                diagnostic=args.diagnostic,
-            )
+        request = ContextRequest(
+            task=args.task,
+            repo=repo,
+            target=args.target,
+            task_kind=args.task_kind,
+            token_budget=args.token_budget,
+            source_mode=args.source_mode,
+            diagnostic=args.diagnostic,
+            contract=args.contract,
         )
+        if args.contract == "file":
+            return FileContextService(db_path).retrieve(request)
+        return ContextService(db_path).retrieve(request)
     if args.command == "graph":
         from csegraph._core.graph.queries import GraphQueryService
 
@@ -262,6 +276,7 @@ def _dispatch(args: argparse.Namespace) -> Any:
 def _print_result(args: argparse.Namespace, result: Any) -> None:
     from csegraph._cli.renderer import (
         render_context_markdown,
+        render_file_context_markdown,
         render_index_summary,
         render_install_summary,
         render_json,
@@ -272,7 +287,10 @@ def _print_result(args: argparse.Namespace, result: Any) -> None:
 
     payload = to_dict(result)
     if args.command == "context" and args.output_format == "markdown":
-        print(render_context_markdown(payload), end="")
+        if payload.get("schema_version") == "csegraph-context-v6":
+            print(render_file_context_markdown(payload), end="")
+        else:
+            print(render_context_markdown(payload), end="")
     elif args.command == "index" and not args.json:
         print(render_index_summary(payload), end="")
     elif args.command == "refresh" and not args.json:

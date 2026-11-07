@@ -45,9 +45,27 @@ def test_cli_index_context_json_and_markdown(tmp_path: Path):
     ).stdout
 
     assert indexed["files_indexed"] == 1
-    assert set(context) == {"schema_version", "status", "slices"}
+    assert context["schema_version"] == "csegraph-context-v6"
+    assert context["target"]["path"] == "app.py"
+    assert any(
+        item["path"] == "app.py" and "def run" in item.get("code", "") for item in context["files"]
+    )
     assert "app.py" in markdown
     assert "def run" in markdown
+
+
+def test_cli_symbol_contract_keeps_v5_shape(tmp_path: Path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "app.py").write_text("def run():\n    return 1\n", encoding="utf-8")
+    _run("index", str(repo), "--json")
+    context = json.loads(
+        _run(
+            "context", "Explain run", "--repo", str(repo), "--target", "run", "--contract", "symbol"
+        ).stdout
+    )
+    assert set(context) == {"schema_version", "status", "slices"}
+    assert context["schema_version"] == "csegraph-context-v5"
 
 
 def test_removed_command_is_not_registered():

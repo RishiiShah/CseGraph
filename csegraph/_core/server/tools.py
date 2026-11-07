@@ -68,7 +68,9 @@ TOOLS: list[Tool] = [
     Tool(
         name="csegraph_context",
         description=(
-            "Primary adaptive retrieval. Returns the compact csegraph-context-v5 contract."
+            "Primary retrieval. Default contract csegraph-context-v6: whole files under a "
+            "token budget, reference lines for the rest, and a count for any fan-out "
+            "beyond the cap. Pass contract=symbol for the legacy csegraph-context-v5."
         ),
         inputSchema={
             "type": "object",
@@ -84,12 +86,19 @@ TOOLS: list[Tool] = [
                     "enum": ["auto", "edit", "understand", "review", "test-impact"],
                     "default": "auto",
                 },
+                "contract": {
+                    "type": "string",
+                    "enum": ["file", "symbol"],
+                    "default": "file",
+                    "description": "file: csegraph-context-v6. symbol: legacy csegraph-context-v5.",
+                },
                 "token_budget": {
                     "type": "integer",
                     "minimum": 256,
                     "maximum": 16384,
-                    "default": 800,
-                    "description": "Hard whole-response token budget.",
+                    "description": (
+                        "Hard whole-response token budget. Default 2000 (file), 800 (symbol)."
+                    ),
                 },
                 "source_mode": {
                     "type": "string",

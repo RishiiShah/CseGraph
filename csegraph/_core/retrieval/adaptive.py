@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 import time
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -61,6 +62,8 @@ class ContextService:
 
     def retrieve(self, request: ContextRequest) -> ContextResponse:
         started = time.perf_counter()
+        if request.token_budget is None:
+            request = replace(request, token_budget=800)
         _validate_request(request)
         freshness = FreshnessCoordinator(self.db_path).ensure_current(request.repo)
         if freshness.status is not None:
