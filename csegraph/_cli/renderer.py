@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 from typing import Any
 
 from csegraph._core.text.compression import terse_prose
@@ -212,11 +211,3 @@ def _location(path: Any, line_range: Any) -> str:
     if isinstance(line_range, list) and len(line_range) == 2:
         return f"{value}:{line_range[0]}-{line_range[1]}"
     return value
-
-
-def _display_path(path: str, repo_root: str) -> str:
-    candidate = Path(path)
-    try:
-        return candidate.resolve().relative_to(Path(repo_root).resolve()).as_posix()
-    except (ValueError, OSError):
-        return str(candidate)

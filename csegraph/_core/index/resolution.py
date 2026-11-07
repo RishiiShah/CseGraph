@@ -228,29 +228,6 @@ def _module_to_file_id(index: ProjectIndex) -> Dict[str, str]:
     return _LazyModuleLookup(index)
 
 
-def _pick_call_target(
-    symbol: str,
-    current_file_id: str,
-    symbol_by_name: Dict[str, List[str]],
-    node_to_file_node: Dict[str, str],
-    node_kind_by_id: Dict[str, str],
-    preferred_file_ids: Sequence[str] | None = None,
-) -> Optional[str]:
-    del node_kind_by_id
-    candidates = sorted(set(symbol_by_name.get(symbol, [])))
-    local = [node_id for node_id in candidates if node_to_file_node.get(node_id) == current_file_id]
-    if len(local) == 1:
-        return local[0]
-
-    preferred = set(preferred_file_ids or ())
-    explicitly_imported = [
-        node_id for node_id in candidates if node_to_file_node.get(node_id) in preferred
-    ]
-    if len(explicitly_imported) == 1:
-        return explicitly_imported[0]
-    return None
-
-
 def _resolve_call_target(
     symbol: str,
     current_file_id: str,
