@@ -82,18 +82,20 @@ class FileContextService:
                     )
                 )
             )
-            if not resolved:
+            candidates = [
+                {"id": str(row["id"]), "path": str(row["path"])}
+                for row in ranked[:_CANDIDATE_PREVIEW]
+            ]
+            if not ranked:
                 return self._envelope(
                     request,
                     status="needs_target",
                     budget=budget,
                     started=started,
-                    candidates=[
-                        {"id": str(row["id"]), "path": str(row["path"])}
-                        for row in ranked[:_CANDIDATE_PREVIEW]
-                    ],
                 )
 
+            # Ambiguous: still pack the top candidate so the agent gets files now,
+            # and list the alternatives so it can re-target.
             seed = ranked[0]
             file_id = _file_id_for(index, str(seed["id"]))
             target_code = _target_body(repo_root, seed, budget)
@@ -112,9 +114,11 @@ class FileContextService:
                 max_references=DEFAULT_MAX_REFERENCES,
             )
             packed["tokens"] += reserved
+            status = packed["status"] if resolved else "ambiguous"
             return self._envelope(
                 request,
-                status=packed["status"],
+                status=status,
+                candidates=[] if resolved else candidates,
                 budget=budget,
                 started=started,
                 target={
