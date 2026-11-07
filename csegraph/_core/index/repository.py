@@ -275,7 +275,50 @@ class ProjectIndex:
             raise ValueError("No project is indexed in this database. Run csegraph index first.")
         return values
 
+    def rebuild_file_edges(self) -> None:
+        """Recompute the file graph from symbol edges and resolved imports.
+
+        Set-based: two statements, no per-file loop. Self-file edges are dropped.
+        Endpoints that are not indexed files are dropped.
+        """
+
+        self.conn.execute("DELETE FROM file_edges")
+        self.conn.execute(
+            """
+            INSERT INTO file_edges(source_file_id, target_file_id, relation, weight)
+            SELECT sf, tf, relation, COUNT(*)
+            FROM (
+                SELECT COALESCE(ss.file_id, e.source) AS sf,
+                       COALESCE(ts.file_id, e.target) AS tf,
+                       e.relation AS relation
+                FROM edges AS e
+                LEFT JOIN symbols AS ss ON ss.id = e.source
+                LEFT JOIN symbols AS ts ON ts.id = e.target
+                WHERE e.relation IN (
+                    'calls', 'decorates', 'imports', 'inherits', 'tested_by'
+                )
+            )
+            WHERE sf <> tf
+              AND sf IN (SELECT id FROM files)
+              AND tf IN (SELECT id FROM files)
+            GROUP BY sf, tf, relation
+            """
+        )
+        self.conn.execute(
+            """
+            INSERT INTO file_edges(source_file_id, target_file_id, relation, weight)
+            SELECT file_id, resolved_file_id, 'imports', COUNT(*)
+            FROM imports
+            WHERE resolved_file_id IS NOT NULL
+              AND resolved_file_id <> file_id
+            GROUP BY file_id, resolved_file_id
+            ON CONFLICT(source_file_id, target_file_id, relation)
+            DO UPDATE SET weight = MAX(file_edges.weight, excluded.weight)
+            """
+        )
+
     def clear_graph(self) -> None:
+        self.conn.execute("DELETE FROM file_edges")
         self.conn.execute("DELETE FROM lexical_documents")
         self.conn.execute("DELETE FROM summaries")
         self.conn.execute("DELETE FROM edges")

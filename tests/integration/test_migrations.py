@@ -23,6 +23,7 @@ EXPECTED_TABLES = {
     "lexical_documents",
     "lexical_index",
     "refresh_leases",
+    "file_edges",
 }
 
 
@@ -94,8 +95,8 @@ def test_index_replaces_old_database_with_valid_v12(tmp_path: Path):
 
 
 def test_v12_lexical_documents_triggers_keep_fts_in_sync(tmp_path: Path):
-    assert SCHEMA_VERSION == "csegraph-sqlite-v12"
-    assert SCHEMA_USER_VERSION == 12
+    assert SCHEMA_VERSION == "csegraph-sqlite-v13"
+    assert SCHEMA_USER_VERSION == 13
     db = tmp_path / "index.db"
     index = ProjectIndex(db)
     try:

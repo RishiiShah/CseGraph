@@ -106,6 +106,7 @@ class IndexService:
                 stats = writer._write_parsed_files(index, repo_root, parsed_files)
                 index.finish_bulk_lexical_write()
                 index.finish_bulk_secondary_index_write()
+                index.rebuild_file_edges()
                 timings_ms["write_graph"] = _elapsed_ms(start)
 
                 start = time.perf_counter()
@@ -367,6 +368,7 @@ class RefreshService:
                 )
 
                 index.cleanup_removed_symbol_edges(cleanup_symbol_ids)
+                index.rebuild_file_edges()
                 timings_ms["write_graph"] = _elapsed_ms(start)
 
                 parse_errors = {
