@@ -34,6 +34,7 @@ from .adaptive_discovery import (
     _symbol_ids_in_file,
 )
 from .adaptive_ranking import _deduplicate_ranked_rows, _role_rank
+from .impact_batch import ImpactBatch
 
 
 def _expand_impact(
@@ -58,10 +59,16 @@ def _expand_impact(
     frontier: list[str] = [target_id]
     node_ceiling = max(candidate_limit, relationship_limit)
 
+    batch = ImpactBatch(index)
     for level in range(1, depth + 1):
         next_frontier: list[str] = []
+        adjacency = batch.adjacent(frontier, relationship_limit)
+        bridged_map = batch.bridged(
+            _level_other_nodes(adjacency, frontier),
+            node_ceiling,
+        )
         for node_id in frontier:
-            edges = _adjacent_impact_edges(index, node_id, relationship_limit)
+            edges = adjacency.get(node_id, [])
             for edge in edges:
                 if edge.get("inferred"):
                     inferred_node_ids.update(
@@ -80,12 +87,8 @@ def _expand_impact(
                     seen_edges.add(edge_key)
                     relationship_rows.append({**edge, "distance": level, "via": node_id})
                 role = _relationship_role(edge, node_id)
-                for candidate, distance in _bridged_impact_nodes(
-                    index,
-                    other,
-                    level,
-                    node_ceiling,
-                ):
+                for candidate in bridged_map.get(other, [other]):
+                    distance = level
                     if candidate == target_id:
                         continue
                     if distance > distances.get(candidate, distance):
@@ -170,43 +173,32 @@ def _expand_impact(
     return _deduplicate_ranked_rows(expanded)[:candidate_limit], roles, relationship_rows
 
 
+def _level_other_nodes(
+    adjacency: dict[str, list[dict[str, Any]]],
+    frontier: Sequence[str],
+) -> list[str]:
+    """Far endpoint of every edge leaving the frontier, in first-seen order."""
+
+    others: list[str] = []
+    for node_id in frontier:
+        for edge in adjacency.get(node_id, []):
+            outgoing = str(edge["source"]) == node_id
+            other = str(edge["target"] if outgoing else edge["source"])
+            if other and other != node_id:
+                others.append(other)
+    return list(dict.fromkeys(others))
+
+
 def _adjacent_impact_edges(
     index: ProjectIndex,
     node_id: str,
     limit: int,
 ) -> list[dict[str, Any]]:
-    persisted = [
-        dict(row)
-        for row in index.conn.execute(
-            """
-            SELECT source, target, relation, confidence, confidence_tier
-            FROM edges
-            WHERE (source = ? OR target = ?)
-              AND relation IN (
-                  'calls', 'decorates', 'imports', 'inherits', 'tested_by'
-              )
-            ORDER BY
-                CASE relation
-                    WHEN 'calls' THEN 0
-                    WHEN 'tested_by' THEN 1
-                    WHEN 'inherits' THEN 2
-                    WHEN 'imports' THEN 3
-                    ELSE 4
-                END,
-                source,
-                target
-            LIMIT ?
-            """,
-            (node_id, node_id, limit),
-        )
-    ]
-    return _deduplicate_relationships(
-        [
-            *persisted,
-            *_inferred_occurrence_edges(index, node_id),
-            *_literal_dispatch_edges(index, node_id),
-        ]
-    )[:limit]
+    """Single-node adapter over the batched adjacency. Prefer ImpactBatch in loops."""
+
+    from .impact_batch import ImpactBatch
+
+    return ImpactBatch(index).adjacent([node_id], limit)[node_id]
 
 
 def _bridged_impact_nodes(
@@ -215,109 +207,24 @@ def _bridged_impact_nodes(
     distance: int,
     limit: int,
 ) -> list[tuple[str, int]]:
-    """Keep file-level import hops useful by bridging into their symbols."""
+    """Single-node adapter over the batched bridging. Prefer ImpactBatch in loops."""
 
-    bridged: list[tuple[str, int]] = [(node_id, distance)]
-    if not node_id.startswith("file::"):
-        return bridged
-    rows = index.conn.execute(
-        """
-        SELECT id
-        FROM symbols
-        WHERE file_id = ?
-        ORDER BY start_line, id
-        LIMIT ?
-        """,
-        (node_id, max(1, min(8, limit))),
-    ).fetchall()
-    bridged.extend((str(row["id"]), distance) for row in rows)
-    return bridged
+    from .impact_batch import ImpactBatch
+
+    ids = ImpactBatch(index).bridged([node_id], limit)[node_id]
+    return [(item, distance) for item in ids]
 
 
-def _inferred_occurrence_edges(
-    index: ProjectIndex,
-    target_id: str,
-) -> list[dict[str, Any]]:
-    """Promote only unambiguous indexed occurrence candidates.
+def _literal_references_in_file(
+    root_dir: str,
+    rel_path: str,
+    language: str,
+) -> list[tuple[str, str, str]]:
+    """Literal dispatch and registration references in one file, parsed once."""
 
-    The parser deliberately leaves attribute calls unresolved when it cannot infer
-    the receiver type. A single indexed candidate is still useful retrieval
-    evidence, but it must remain visibly inferred rather than becoming a graph fact.
-    """
-
-    rows = index.conn.execute(
-        """
-        SELECT relation, name, source_text, source_file_id, resolution_status,
-               resolution_strategy, candidate_targets
-        FROM edge_occurrences
-        WHERE source = ?
-            AND target IS NULL
-              AND relation IN ('calls', 'decorates', 'inherits', 'tested_by')
-            ORDER BY start_line, end_line, name
-                LIMIT 48
-            """,
-        (target_id,),
-    ).fetchall()
-    inferred: list[dict[str, Any]] = []
-    for row in rows:
-        candidates = _json_string_list(row["candidate_targets"])
-        strategy = "single_indexed_candidate"
-        if not candidates:
-            reference_name = _reference_terminal_name(str(row["name"] or ""))
-            candidates = _unique_reference_candidates(
-                index,
-                reference_name,
-                str(row["source_file_id"] or ""),
-            )
-            strategy = "unique_scoped_symbol_reference"
-        if len(candidates) != 1 or candidates[0] == target_id:
-            continue
-        candidate = index.conn.execute(
-            "SELECT id FROM symbols WHERE id = ? LIMIT 1",
-            (candidates[0],),
-        ).fetchone()
-        if candidate is None:
-            continue
-        inferred.append(
-            {
-                "source": target_id,
-                "target": str(candidate["id"]),
-                "relation": str(row["relation"]),
-                "confidence": 0.65,
-                "confidence_tier": "INFERRED",
-                "inferred": True,
-                "resolution_status": str(row["resolution_status"]),
-                "resolution_strategy": (
-                    str(row["resolution_strategy"])
-                    if strategy == "single_indexed_candidate"
-                    else strategy
-                ),
-                "evidence": str(row["source_text"] or row["name"]),
-            }
-        )
-    return inferred
-
-
-def _literal_dispatch_edges(
-    index: ProjectIndex,
-    target_id: str,
-) -> list[dict[str, Any]]:
-    row = index.conn.execute(
-        """
-        SELECT f.language, s.file_id, f.path, s.start_line, s.end_line
-        FROM symbols AS s
-        JOIN files AS f ON f.id = s.file_id
-        WHERE s.id = ?
-        LIMIT 1
-        """,
-        (target_id,),
-    ).fetchone()
-    if row is None:
-        return []
-    root_dir = str(index.metadata().get("root_dir") or "")
     try:
         source = (
-            read_source_lines(root_dir, str(row["path"]), 1, 10_000, max_chars=262_144)
+            read_source_lines(root_dir, rel_path, 1, 10_000, max_chars=262_144)
             if root_dir
             else None
         )
@@ -327,7 +234,7 @@ def _literal_dispatch_edges(
         return []
 
     references: list[tuple[str, str, str]] = []
-    if str(row["language"]).lower() == "python":
+    if language.lower() == "python":
         try:
             tree = ast.parse(textwrap.dedent(source))
         except (SyntaxError, ValueError):
@@ -371,26 +278,7 @@ def _literal_dispatch_edges(
                 body,
             ):
                 references.append((symbol_name, "registers", key))
-
-    inferred: list[dict[str, Any]] = []
-    for name, relation, evidence in references:
-        candidates = _unique_reference_candidates(index, name, str(row["file_id"]))
-        if len(candidates) != 1 or candidates[0] == target_id:
-            continue
-        inferred.append(
-            {
-                "source": target_id,
-                "target": candidates[0],
-                "relation": relation,
-                "confidence": 0.55,
-                "confidence_tier": "INFERRED",
-                "inferred": True,
-                "resolution_status": "inferred",
-                "resolution_strategy": "unique_literal_symbol",
-                "evidence": evidence,
-            }
-        )
-    return inferred
+    return references
 
 
 def _ast_symbol_name(node: ast.expr) -> str | None:
