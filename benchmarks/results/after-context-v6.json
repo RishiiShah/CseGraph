@@ -1,0 +1,167 @@
+{
+  "commands": {
+    "context": "csegraph context 'Edit _select_context_rows' --repo <repo> --target _select_context_rows --format json",
+    "impact_bfs": "build_impact_context(seeds=20, token_budget=1600)",
+    "index": "csegraph index <repo>",
+    "refresh": "csegraph refresh <repo> --json (after 1 appended edit)",
+    "rg": "rg -n impact_context ."
+  },
+  "commit": "worktree+99288ad",
+  "context": {
+    "cold_ms": 229.67,
+    "payload_bytes": [
+      7652,
+      7651,
+      7652,
+      7652,
+      7652
+    ],
+    "runs": 5,
+    "status": [
+      "ready",
+      "ready",
+      "ready",
+      "ready",
+      "ready"
+    ],
+    "warm_ms": {
+      "median": 227.84,
+      "p95": 228.96
+    }
+  },
+  "environment": {
+    "machine": "arm64",
+    "platform": "macOS-27.0.1-arm64-arm-64bit",
+    "python": "3.12.16",
+    "sqlite": "3.54.1"
+  },
+  "file_impact": {
+    "1600": {
+      "candidates": 123,
+      "files_included": 2,
+      "forms": {
+        "code": 1,
+        "outline": 1,
+        "reference": 58
+      },
+      "omitted": 3,
+      "pack_ms": 25.82,
+      "payload_bytes": 5508,
+      "references": 55,
+      "seed_files": 20,
+      "sql_statements": 3,
+      "status": "partial",
+      "token_budget": 1600,
+      "tokens": 1596,
+      "traversal_ms": 3.72
+    },
+    "4000": {
+      "candidates": 123,
+      "files_included": 5,
+      "forms": {
+        "code": 3,
+        "outline": 2,
+        "reference": 55
+      },
+      "omitted": 2,
+      "pack_ms": 25.79,
+      "payload_bytes": 14964,
+      "references": 53,
+      "seed_files": 20,
+      "sql_statements": 3,
+      "status": "partial",
+      "token_budget": 4000,
+      "tokens": 3992,
+      "traversal_ms": 1.95
+    },
+    "800": {
+      "candidates": 123,
+      "files_included": 0,
+      "forms": {
+        "code": 0,
+        "outline": 0,
+        "reference": 49
+      },
+      "omitted": 14,
+      "pack_ms": 24.57,
+      "payload_bytes": 4060,
+      "references": 46,
+      "seed_files": 20,
+      "sql_statements": 3,
+      "status": "partial",
+      "token_budget": 800,
+      "tokens": 792,
+      "traversal_ms": 2.02
+    },
+    "single_file_1600": {
+      "candidates": 24,
+      "files_included": 3,
+      "forms": {
+        "code": 0,
+        "outline": 3,
+        "reference": 21
+      },
+      "omitted": 0,
+      "pack_ms": 3.99,
+      "payload_bytes": 4546,
+      "references": 21,
+      "seed_files": 1,
+      "sql_statements": 3,
+      "status": "ready",
+      "token_budget": 1600,
+      "tokens": 1590,
+      "traversal_ms": 0.26
+    }
+  },
+  "fixture": {
+    "files": 273,
+    "rg_symbol": "impact_context",
+    "source": "git archive WORKTREE",
+    "target": {
+      "lines": 125,
+      "path": "csegraph/_core/retrieval/adaptive_ranking.py",
+      "symbol": "_select_context_rows"
+    }
+  },
+  "impact_bfs": {
+    "ms": 246.84,
+    "payload_bytes": 5548,
+    "seeds": 20,
+    "slices": 9,
+    "sql_statements": 14,
+    "status": "ContextStatus.READY"
+  },
+  "index": {
+    "cold_ms": 750.16,
+    "runs": 5,
+    "warm_ms": {
+      "median": 723.55,
+      "p95": 748.71
+    }
+  },
+  "refresh": {
+    "cold_ms": 454.32,
+    "runs": 5,
+    "slices_pushed": [
+      6,
+      6,
+      6,
+      6,
+      6
+    ],
+    "warm_ms": {
+      "median": 441.35,
+      "p95": 450.04
+    }
+  },
+  "rg": {
+    "cold_ms": 10.28,
+    "hits": 34,
+    "runs": 5,
+    "warm_ms": {
+      "median": 10.16,
+      "p95": 10.27
+    }
+  },
+  "runs": 5
+}
