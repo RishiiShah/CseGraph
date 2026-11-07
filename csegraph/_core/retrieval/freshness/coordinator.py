@@ -106,6 +106,7 @@ def _reused_refresh_result(
         parse_errors={},
         warnings=["Reused the revision published by another refresh process."],
         timings_ms={},
+        token_budget=token_budget,
     )
 
 

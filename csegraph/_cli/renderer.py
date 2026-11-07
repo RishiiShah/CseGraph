@@ -40,7 +40,8 @@ def render_refresh_summary(payload: dict[str, Any]) -> str:
     ]
     impacted = payload.get("impacted_files") or []
     if impacted:
-        lines.append(f"Impact: {len(impacted):,} files touched")
+        count = len(impacted) + (payload.get("omitted") or {}).get("impacted_files", 0)
+        lines.append(f"Impact: {count:,} files touched")
     context = payload.get("context") or {}
     slices = context.get("slices") or []
     if slices:

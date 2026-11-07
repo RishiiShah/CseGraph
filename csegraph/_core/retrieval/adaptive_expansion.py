@@ -315,7 +315,14 @@ def _literal_dispatch_edges(
     if row is None:
         return []
     root_dir = str(index.metadata().get("root_dir") or "")
-    source = read_source_lines(root_dir, str(row["path"]), 1, 10_000) if root_dir else None
+    try:
+        source = (
+            read_source_lines(root_dir, str(row["path"]), 1, 10_000, max_chars=262_144)
+            if root_dir
+            else None
+        )
+    except OverflowError:
+        return []
     if not source:
         return []
 
