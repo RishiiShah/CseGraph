@@ -4,6 +4,159 @@
   "python": "3.12.16",
   "rows": [
     {
+      "anchor": "csegraph/_core/retrieval/file_context.py",
+      "commit": "c1daf8211",
+      "methods": {
+        "reachable": {
+          "paths": [
+            "csegraph/_core/core/errors.py",
+            "csegraph/_core/core/ids.py",
+            "csegraph/_core/core/models.py",
+            "csegraph/_core/core/serializer.py",
+            "csegraph/_core/graph/queries.py",
+            "csegraph/_core/index/lookups.py",
+            "csegraph/_core/index/refresh_plan.py",
+            "csegraph/_core/index/repository.py",
+            "csegraph/_core/index/resolution.py",
+            "csegraph/_core/index/schema.py",
+            "csegraph/_core/index/services.py",
+            "csegraph/_core/index/writer.py",
+            "csegraph/_core/mcp_doctor.py",
+            "csegraph/_core/mcp_install.py",
+            "csegraph/_core/repo_state.py",
+            "csegraph/_core/retrieval/adaptive.py",
+            "csegraph/_core/retrieval/adaptive_caps.py",
+            "csegraph/_core/retrieval/adaptive_constants.py",
+            "csegraph/_core/retrieval/adaptive_discovery.py",
+            "csegraph/_core/retrieval/adaptive_expansion.py",
+            "csegraph/_core/retrieval/adaptive_ranking.py",
+            "csegraph/_core/retrieval/file_context.py",
+            "csegraph/_core/retrieval/file_graph.py",
+            "csegraph/_core/retrieval/freshness/__init__.py",
+            "csegraph/_core/retrieval/freshness/coordinator.py",
+            "csegraph/_core/retrieval/freshness/lease.py",
+            "csegraph/_core/retrieval/freshness/scan.py",
+            "csegraph/_core/retrieval/impact_batch.py",
+            "csegraph/_core/retrieval/impact_context.py",
+            "csegraph/_core/retrieval/minimal.py",
+            "csegraph/_core/retrieval/token_budget.py",
+            "csegraph/_core/status.py",
+            "csegraph/_core/text/compression.py",
+            "csegraph/_core/text/query_tokenizer.py",
+            "csegraph/_core/text/source_reader.py",
+            "tests/integration/test_adaptive_context.py",
+            "tests/integration/test_cascade_context.py",
+            "tests/integration/test_context_contract.py",
+            "tests/integration/test_freshness_concurrency.py",
+            "tests/integration/test_freshness_shared_state.py",
+            "tests/integration/test_impact_indexing.py",
+            "tests/integration/test_mcp_server.py",
+            "tests/integration/test_migrations.py",
+            "tests/integration/test_minimal_tool.py",
+            "tests/integration/test_schema_version.py",
+            "tests/integration/test_token_budget_modes.py",
+            "tests/unit/test_file_context.py",
+            "tests/unit/test_file_graph.py",
+            "tests/unit/test_impact_batch.py",
+            "tests/unit/test_refresh_serialization.py",
+            "tests/unit/test_source_reader.py",
+            "tools/benchmarks/agent.py",
+            "tools/run_adaptive_retrieval_benchmark.py"
+          ]
+        },
+        "rg": {
+          "paths": [
+            "csegraph/_core/retrieval/file_context.py"
+          ]
+        },
+        "v5": {
+          "bytes": 994,
+          "paths": [
+            "csegraph/_core/retrieval/file_context.py",
+            "csegraph/_core/retrieval/token_budget.py"
+          ],
+          "status": "ready"
+        },
+        "v6": {
+          "bytes": 6590,
+          "forms": {
+            "code": 0,
+            "outline": 3,
+            "reference": 50
+          },
+          "more": 0,
+          "paths": [
+            "csegraph/_core/core/errors.py",
+            "csegraph/_core/core/ids.py",
+            "csegraph/_core/core/models.py",
+            "csegraph/_core/core/serializer.py",
+            "csegraph/_core/graph/queries.py",
+            "csegraph/_core/index/lookups.py",
+            "csegraph/_core/index/refresh_plan.py",
+            "csegraph/_core/index/repository.py",
+            "csegraph/_core/index/resolution.py",
+            "csegraph/_core/index/schema.py",
+            "csegraph/_core/index/services.py",
+            "csegraph/_core/index/writer.py",
+            "csegraph/_core/mcp_doctor.py",
+            "csegraph/_core/mcp_install.py",
+            "csegraph/_core/repo_state.py",
+            "csegraph/_core/retrieval/adaptive.py",
+            "csegraph/_core/retrieval/adaptive_caps.py",
+            "csegraph/_core/retrieval/adaptive_constants.py",
+            "csegraph/_core/retrieval/adaptive_discovery.py",
+            "csegraph/_core/retrieval/adaptive_expansion.py",
+            "csegraph/_core/retrieval/adaptive_ranking.py",
+            "csegraph/_core/retrieval/file_context.py",
+            "csegraph/_core/retrieval/file_graph.py",
+            "csegraph/_core/retrieval/freshness/__init__.py",
+            "csegraph/_core/retrieval/freshness/coordinator.py",
+            "csegraph/_core/retrieval/freshness/lease.py",
+            "csegraph/_core/retrieval/freshness/scan.py",
+            "csegraph/_core/retrieval/impact_batch.py",
+            "csegraph/_core/retrieval/impact_context.py",
+            "csegraph/_core/retrieval/minimal.py",
+            "csegraph/_core/retrieval/token_budget.py",
+            "csegraph/_core/status.py",
+            "csegraph/_core/text/compression.py",
+            "csegraph/_core/text/query_tokenizer.py",
+            "csegraph/_core/text/source_reader.py",
+            "tests/integration/test_adaptive_context.py",
+            "tests/integration/test_cascade_context.py",
+            "tests/integration/test_context_contract.py",
+            "tests/integration/test_freshness_concurrency.py",
+            "tests/integration/test_freshness_shared_state.py",
+            "tests/integration/test_impact_indexing.py",
+            "tests/integration/test_mcp_server.py",
+            "tests/integration/test_migrations.py",
+            "tests/integration/test_minimal_tool.py",
+            "tests/integration/test_schema_version.py",
+            "tests/integration/test_token_budget_modes.py",
+            "tests/unit/test_file_context.py",
+            "tests/unit/test_file_graph.py",
+            "tests/unit/test_impact_batch.py",
+            "tests/unit/test_refresh_serialization.py",
+            "tests/unit/test_source_reader.py",
+            "tools/benchmarks/agent.py",
+            "tools/run_adaptive_retrieval_benchmark.py"
+          ],
+          "status": "ready",
+          "tokens": 1996
+        }
+      },
+      "recall": {
+        "reachable": 1.0,
+        "rg": 0.0,
+        "v5": 0.0,
+        "v6": 1.0
+      },
+      "subject": "fix: pack top candidate on ambiguous v6 targets",
+      "target": "_target_body",
+      "truth": [
+        "tests/unit/test_file_context.py"
+      ]
+    },
+    {
       "anchor": "csegraph/_core/ignore.py",
       "commit": "b99d68b41",
       "methods": {
@@ -62,7 +215,7 @@
           "status": "ready"
         },
         "v6": {
-          "bytes": 6441,
+          "bytes": 6451,
           "forms": {
             "code": 0,
             "outline": 2,
@@ -107,7 +260,7 @@
             "tests/unit/test_tokenizer_split.py"
           ],
           "status": "partial",
-          "tokens": 1993
+          "tokens": 1996
         }
       },
       "recall": {
@@ -198,7 +351,7 @@
           "status": "ready"
         },
         "v6": {
-          "bytes": 6347,
+          "bytes": 6369,
           "forms": {
             "code": 0,
             "outline": 4,
@@ -253,7 +406,7 @@
             "tests/unit/test_renderer.py"
           ],
           "status": "partial",
-          "tokens": 1988
+          "tokens": 1994
         }
       },
       "recall": {
@@ -311,7 +464,7 @@
           "status": "ready"
         },
         "v6": {
-          "bytes": 5661,
+          "bytes": 5683,
           "forms": {
             "code": 0,
             "outline": 3,
@@ -342,7 +495,7 @@
             "tests/integration/test_minimal_tool.py"
           ],
           "status": "partial",
-          "tokens": 1988
+          "tokens": 1994
         }
       },
       "recall": {
@@ -387,7 +540,7 @@
           "status": "ready"
         },
         "v6": {
-          "bytes": 5009,
+          "bytes": 5023,
           "forms": {
             "code": 0,
             "outline": 2,
@@ -404,7 +557,7 @@
             "tests/integration/test_mcp_install.py"
           ],
           "status": "ready",
-          "tokens": 1869
+          "tokens": 1874
         }
       },
       "recall": {
@@ -490,7 +643,7 @@
           "status": "ready"
         },
         "v6": {
-          "bytes": 6496,
+          "bytes": 6507,
           "forms": {
             "code": 0,
             "outline": 3,
@@ -545,7 +698,7 @@
             "tests/unit/test_tokenizer_split.py"
           ],
           "status": "partial",
-          "tokens": 1990
+          "tokens": 1993
         }
       },
       "recall": {
@@ -695,7 +848,7 @@
           "status": "ready"
         },
         "v6": {
-          "bytes": 6503,
+          "bytes": 6514,
           "forms": {
             "code": 0,
             "outline": 3,
@@ -750,7 +903,7 @@
             "tests/unit/test_tokenizer_split.py"
           ],
           "status": "partial",
-          "tokens": 1990
+          "tokens": 1993
         }
       },
       "recall": {
@@ -807,7 +960,7 @@
           "status": "ready"
         },
         "v6": {
-          "bytes": 5568,
+          "bytes": 5590,
           "forms": {
             "code": 0,
             "outline": 3,
@@ -838,7 +991,7 @@
             "tests/integration/test_minimal_tool.py"
           ],
           "status": "ready",
-          "tokens": 1982
+          "tokens": 1988
         }
       },
       "recall": {
@@ -1002,7 +1155,7 @@
           "status": "ambiguous"
         },
         "v6": {
-          "bytes": 7217,
+          "bytes": 7228,
           "forms": {
             "code": 0,
             "outline": 3,
@@ -1069,7 +1222,7 @@
             "tools/csegraph_dev.py"
           ],
           "status": "ambiguous",
-          "tokens": 1988
+          "tokens": 1991
         }
       },
       "recall": {
@@ -1113,6 +1266,7 @@
             "csegraph/_core/graph/resolvers.py",
             "csegraph/_core/graph/tree.py",
             "csegraph/_core/graph/visual.py",
+            "csegraph/_core/index/cache.py",
             "csegraph/_core/index/loaders.py",
             "csegraph/_core/index/repository.py",
             "csegraph/_core/index/services.py",
@@ -1197,7 +1351,7 @@
             "outline": 1,
             "reference": 59
           },
-          "more": 13,
+          "more": 14,
           "paths": [
             "csegraph/_cli/main.py",
             "csegraph/_core/__init__.py",
@@ -1423,7 +1577,7 @@
           "status": "ambiguous"
         },
         "v6": {
-          "bytes": 6989,
+          "bytes": 7001,
           "forms": {
             "code": 0,
             "outline": 3,
@@ -1492,7 +1646,7 @@
             "tools/csegraph_dev.py"
           ],
           "status": "ambiguous",
-          "tokens": 1986
+          "tokens": 1989
         }
       },
       "recall": {
@@ -1605,7 +1759,7 @@
           "status": "ready"
         },
         "v6": {
-          "bytes": 5546,
+          "bytes": 5559,
           "forms": {
             "code": 0,
             "outline": 3,
@@ -1627,7 +1781,7 @@
             "tools/csegraph_dev.py"
           ],
           "status": "ready",
-          "tokens": 1980
+          "tokens": 1985
         }
       },
       "recall": {
@@ -1778,7 +1932,7 @@
           "status": "ambiguous"
         },
         "v6": {
-          "bytes": 7215,
+          "bytes": 7227,
           "forms": {
             "code": 0,
             "outline": 4,
@@ -1846,7 +2000,7 @@
             "tools/csegraph_dev.py"
           ],
           "status": "ambiguous",
-          "tokens": 1994
+          "tokens": 1999
         }
       },
       "recall": {
@@ -1994,7 +2148,7 @@
           "status": "ambiguous"
         },
         "v6": {
-          "bytes": 7193,
+          "bytes": 7206,
           "forms": {
             "code": 0,
             "outline": 4,
@@ -2062,7 +2216,7 @@
             "tools/csegraph_dev.py"
           ],
           "status": "ambiguous",
-          "tokens": 1994
+          "tokens": 1999
         }
       },
       "recall": {
@@ -2210,7 +2364,7 @@
           "status": "ambiguous"
         },
         "v6": {
-          "bytes": 7196,
+          "bytes": 7208,
           "forms": {
             "code": 0,
             "outline": 4,
@@ -2278,7 +2432,7 @@
             "tools/csegraph_dev.py"
           ],
           "status": "ambiguous",
-          "tokens": 1994
+          "tokens": 1999
         }
       },
       "recall": {
@@ -2424,7 +2578,7 @@
           "status": "ready"
         },
         "v6": {
-          "bytes": 6477,
+          "bytes": 6490,
           "forms": {
             "code": 0,
             "outline": 4,
@@ -2491,7 +2645,7 @@
             "tools/csegraph_dev.py"
           ],
           "status": "partial",
-          "tokens": 1993
+          "tokens": 1998
         }
       },
       "recall": {
@@ -2507,136 +2661,12 @@
         "csegraph/_core/watch.py",
         "tests/integration/test_watch.py"
       ]
-    },
-    {
-      "anchor": "tests/integration/test_cli.py",
-      "commit": "109871eb1",
-      "methods": {
-        "reachable": {
-          "paths": [
-            "csegraph/_cli/__main__.py",
-            "csegraph/_cli/errors.py",
-            "csegraph/_cli/main.py",
-            "csegraph/_cli/renderer.py",
-            "csegraph/_core/__init__.py",
-            "csegraph/_core/config/profiles.py",
-            "csegraph/_core/core/models.py",
-            "csegraph/_core/core/paths.py",
-            "csegraph/_core/graph/queries.py",
-            "csegraph/_core/postprocess.py",
-            "csegraph/_core/retrieval/constants.py",
-            "csegraph/_core/retrieval/explain.py",
-            "csegraph/_core/server/session.py",
-            "tests/conftest.py",
-            "tests/integration/test_cli.py",
-            "tests/integration/test_context_contract.py",
-            "tests/integration/test_csegraph_report.py",
-            "tests/integration/test_csegraph_sdk.py",
-            "tests/integration/test_csegraphignore.py",
-            "tests/integration/test_inspect_and_visual_graph.py",
-            "tests/integration/test_install_editor_smoke.py",
-            "tests/integration/test_typescript_indexing.py",
-            "tools/csegraph_dev.py"
-          ]
-        },
-        "rg": {
-          "paths": [
-            "csegraph/_core/index/services.py",
-            "tests/integration/test_canonical_language_field.py",
-            "tests/integration/test_cli.py",
-            "tests/integration/test_context_contract.py",
-            "tests/integration/test_csegraph_report.py",
-            "tests/integration/test_csegraphignore.py",
-            "tests/integration/test_inspect_and_visual_graph.py",
-            "tests/integration/test_review_priority_surfaces.py"
-          ]
-        },
-        "v5": {
-          "bytes": 730,
-          "paths": [
-            "tests/integration/test_canonical_language_field.py",
-            "tests/integration/test_cli.py",
-            "tests/integration/test_csegraph_report.py"
-          ],
-          "status": "ambiguous"
-        },
-        "v6": {
-          "bytes": 7282,
-          "forms": {
-            "code": 0,
-            "outline": 3,
-            "reference": 45
-          },
-          "more": 0,
-          "paths": [
-            "csegraph/__init__.py",
-            "csegraph/_cli/main.py",
-            "csegraph/_core/benchmark.py",
-            "csegraph/_core/benchmark_workflows.py",
-            "csegraph/_core/config/profiles.py",
-            "csegraph/_core/core/models.py",
-            "csegraph/_core/core/serializer.py",
-            "csegraph/_core/corpus_health.py",
-            "csegraph/_core/daemon.py",
-            "csegraph/_core/graph/architecture.py",
-            "csegraph/_core/graph/embeddings.py",
-            "csegraph/_core/graph/exports.py",
-            "csegraph/_core/graph/queries.py",
-            "csegraph/_core/graph/report.py",
-            "csegraph/_core/graph/tree.py",
-            "csegraph/_core/graph/visual.py",
-            "csegraph/_core/index/services.py",
-            "csegraph/_core/mcp_install.py",
-            "csegraph/_core/postprocess.py",
-            "csegraph/_core/registry.py",
-            "csegraph/_core/retrieval/context.py",
-            "csegraph/_core/retrieval/minimal.py",
-            "csegraph/_core/server/app.py",
-            "csegraph/_core/status.py",
-            "tests/integration/test_architecture.py",
-            "tests/integration/test_benchmark_tokens.py",
-            "tests/integration/test_canonical_language_field.py",
-            "tests/integration/test_change_detection.py",
-            "tests/integration/test_communities.py",
-            "tests/integration/test_context_contract.py",
-            "tests/integration/test_csegraph_sdk.py",
-            "tests/integration/test_daemon.py",
-            "tests/integration/test_embeddings.py",
-            "tests/integration/test_exports.py",
-            "tests/integration/test_flows.py",
-            "tests/integration/test_minimal_tool.py",
-            "tests/integration/test_registry.py",
-            "tests/integration/test_resolvers.py",
-            "tests/integration/test_review_eval.py",
-            "tests/integration/test_review_priority_surfaces.py",
-            "tests/integration/test_review_questions.py",
-            "tests/integration/test_status_postprocess.py",
-            "tests/integration/test_target_disambiguation.py",
-            "tests/integration/test_test_gaps.py",
-            "tests/integration/test_versions.py",
-            "tests/integration/test_vulnerabilities.py"
-          ],
-          "status": "ambiguous",
-          "tokens": 1993
-        }
-      },
-      "recall": {
-        "reachable": 0.0,
-        "rg": 0.0,
-        "v5": 0.0,
-        "v6": 0.0
-      },
-      "subject": "test: cover full csegraph install setup",
-      "target": "_write_repo",
-      "truth": [
-        "tests/integration/test_mcp_install.py"
-      ]
     }
   ],
   "summary": {
     "reachable": {
-      "full_recall_commits": 5,
-      "mean_recall": 0.456
+      "full_recall_commits": 6,
+      "mean_recall": 0.511
     },
     "rg": {
       "full_recall_commits": 3,
@@ -2647,17 +2677,17 @@
       "mean_recall": 0.0
     },
     "v5_status": {
-      "ambiguous": 6,
-      "ready": 12
+      "ambiguous": 5,
+      "ready": 13
     },
     "v6": {
-      "full_recall_commits": 5,
-      "mean_recall": 0.456
+      "full_recall_commits": 6,
+      "mean_recall": 0.511
     },
     "v6_status": {
-      "ambiguous": 6,
+      "ambiguous": 5,
       "partial": 7,
-      "ready": 5
+      "ready": 6
     }
   }
 }

@@ -316,6 +316,21 @@ class ProjectIndex:
             DO UPDATE SET weight = MAX(file_edges.weight, excluded.weight)
             """
         )
+        # Tests that exercise a module through the CLI or a subprocess have no
+        # import edge. Name pairing (test_<stem>.py -> <stem>.py) covers them.
+        self.conn.execute(
+            """
+            INSERT INTO file_edges(source_file_id, target_file_id, relation, weight)
+            SELECT t.id, m.id, 'named_test', 1
+            FROM files AS t
+            JOIN files AS m ON m.name = substr(t.name, 6)
+            WHERE substr(t.name, 1, 5) = 'test_'
+              AND t.path LIKE 'tests/%'
+              AND m.path NOT LIKE 'tests/%'
+              AND m.path NOT LIKE '%/tests/%'
+            ON CONFLICT(source_file_id, target_file_id, relation) DO NOTHING
+            """
+        )
 
     def clear_graph(self) -> None:
         self.conn.execute("DELETE FROM file_edges")
