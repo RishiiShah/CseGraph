@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import contextlib
+import re
 import sqlite3
 import time
 from pathlib import Path
@@ -17,6 +18,7 @@ from csegraph._core.index.schema import (
 from csegraph._core.repo_state import git_head_state
 from csegraph._core.text.compression import compact_json
 
+_TOKEN = re.compile(r"[A-Za-z_][\w./-]*")
 _LEXICAL_TRIGGER_NAMES = (
     "lexical_documents_ai",
     "lexical_documents_ad",
@@ -331,14 +333,54 @@ class ProjectIndex:
             ON CONFLICT(source_file_id, target_file_id, relation) DO NOTHING
             """
         )
+        self._link_test_mentions()
 
-    def clear_graph(self) -> None:
-        self.conn.execute("DELETE FROM file_edges")
-        self.conn.execute("DELETE FROM lexical_documents")
-        self.conn.execute("DELETE FROM summaries")
-        self.conn.execute("DELETE FROM edges")
-        self.conn.execute("DELETE FROM files")
-        self._commit()
+    def _link_test_mentions(self) -> None:
+        """Link tests whose text names a module by dotted name or repo path.
+
+        Covers CLI and subprocess tests that the name pairing misses. Reads each
+        test file once per rebuild; skips files that cannot be read.
+        """
+
+        root_dir = self.metadata(raise_if_empty=False).get("root_dir")
+        if not root_dir:
+            return
+        modules: dict[str, str] = {}
+        for row in self.conn.execute(
+            "SELECT id, path FROM files WHERE path NOT LIKE 'tests/%' AND path NOT LIKE '%/tests/%'"
+        ):
+            rel = str(row["path"])
+            if not rel.endswith(".py"):
+                continue
+            modules[rel] = str(row["id"])
+            dotted = rel[:-3].replace("/", ".")
+            if dotted.endswith(".__init__"):
+                dotted = dotted[: -len(".__init__")]
+            modules.setdefault(dotted, str(row["id"]))
+        rows: list[tuple[str, str, str, int]] = []
+        for test in self.conn.execute("SELECT id, path FROM files WHERE path LIKE 'tests/%'"):
+            try:
+                text = (Path(root_dir) / str(test["path"])).read_text(
+                    encoding="utf-8", errors="ignore"
+                )
+            except OSError:
+                continue
+            hits: dict[str, int] = {}
+            for token in _TOKEN.findall(text):
+                target = modules.get(token)
+                if target is not None:
+                    hits[target] = hits.get(target, 0) + 1
+            for target, count in hits.items():
+                rows.append((str(test["id"]), target, "mentions", count))
+        if rows:
+            self.conn.executemany(
+                """
+                INSERT INTO file_edges(source_file_id, target_file_id, relation, weight)
+                VALUES(?, ?, ?, ?)
+                ON CONFLICT(source_file_id, target_file_id, relation) DO NOTHING
+                """,
+                rows,
+            )
 
     def begin_bulk_lexical_write(self) -> None:
         if self._lexical_trigger_sql is not None:
