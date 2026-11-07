@@ -22,6 +22,7 @@ from csegraph._core.retrieval.adaptive_discovery import _discover_candidates
 from csegraph._core.retrieval.adaptive_ranking import _target_confidence
 from csegraph._core.retrieval.file_graph import (
     DEFAULT_MAX_REFERENCES,
+    FILE_CONTEXT_SCHEMA,
     file_impact,
     pack_files,
 )
@@ -33,7 +34,6 @@ from csegraph._core.retrieval.token_budget import (
 )
 from csegraph._core.text.source_reader import read_source_lines
 
-FILE_CONTEXT_SCHEMA = "csegraph-context-v6"
 DEFAULT_FILE_BUDGET = 2000
 _ONE_HOP = re.compile(r"\b(?:one[- ]hop|1[- ]hop|immediate)\b", re.I)
 _CANDIDATE_PREVIEW = 5

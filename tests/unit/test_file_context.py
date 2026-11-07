@@ -76,3 +76,18 @@ def test_ambiguous_target_packs_top_candidate_and_lists_alternatives(tmp_path: P
     assert payload["target"] is not None
     assert len(payload["candidates"]) == 2
     assert {c["path"] for c in payload["candidates"]} == {"one.py", "two.py"}
+
+
+def test_refresh_attaches_file_context_for_changed_files(tmp_path: Path):
+    from csegraph._core.index.services import RefreshService
+
+    repo, db = _project(tmp_path)
+    (repo / "b.py").write_text("def helper():\n    return 2\n")
+    result = RefreshService(db).refresh(context_token_budget=4000)
+    assert result.file_context is not None
+    assert result.file_context["schema_version"] == FILE_CONTEXT_SCHEMA
+    seen = {item["path"] for item in result.file_context["files"]} | {
+        line.split(" ", 1)[0] for line in result.file_context["references"]
+    }
+    assert {"b.py", "a.py"} <= seen
+    assert result.context is not None
