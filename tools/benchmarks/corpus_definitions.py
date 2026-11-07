@@ -19,8 +19,8 @@ CORPUS_NAMES = ("pr", "nightly", "release", "sandbox")
 CORPUS_VERSIONS = {
     "pr": "2026.07.4",
     "nightly": "2026.07.2",
-    "release": "2026.07.4",
-    "sandbox": "2026.07.11-sandbox-agent-v2",
+    "release": "2026.11.06",
+    "sandbox": "2026.11.06-sandbox-lookup-v3",
 }
 REPOSITORY_URLS = {
     "benchmarks/fixtures/adaptive_pr": "fixture://local",
@@ -28,9 +28,6 @@ REPOSITORY_URLS = {
 }
 REPOSITORY_URLS.update({spec.path: spec.url for spec in SANDBOX_REPOSITORIES})
 PINNED_SANDBOX_COMMITS = {spec.path: spec.commit for spec in SANDBOX_REPOSITORIES}
-# The original release seed is retained until its expected source locations
-# are regenerated against the newer rolling sandbox pins.
-PINNED_SANDBOX_COMMITS["sandbox/django"] = "7b09ce8280ef9cdf4922a83c4119c80b868e4304"
 
 
 def _target(
@@ -2294,7 +2291,7 @@ _TASKS: dict[str, tuple[dict[str, Any], ...]] = {
                 id="symbol::django/http/response.py::class::HttpResponse",
             ),
             evidence=(_evidence("django/http/response.py", 377, role="target"),),
-            permitted=(_range("django/http/response.py", 377, 441),),
+            permitted=(_range("django/http/response.py", 377, 447),),
         ),
         _task(
             "sandbox/django",

@@ -5,15 +5,7 @@ from __future__ import annotations
 import statistics
 from typing import Any, Sequence
 
-from csegraph._core.retrieval.token_budget import (
-    DEFAULT_ENCODING,
-    count_payload_tokens,
-)
 from tools.benchmarks.models import AdaptiveBenchmarkTask
-
-MIN_DIAGNOSTIC_BUDGET_SLACK = 1024
-_IMPACT_CATEGORIES = frozenset({"cross-file", "debug", "refactor", "structural", "test-impact"})
-_RELATIONSHIP_ROLES = frozenset({"caller", "dependency", "test"})
 
 
 def _context_task_kind(category: str) -> str:
@@ -24,19 +16,6 @@ def _context_task_kind(category: str) -> str:
         "cross-file": "edit",
         "test-impact": "test-impact",
     }.get(category, "auto")
-
-
-def _diagnostic_measurement_budget(task: AdaptiveBenchmarkTask, content_budget: int) -> int:
-    if task.expected_status == "insufficient":
-        return content_budget
-    diagnostic_slack = max(MIN_DIAGNOSTIC_BUDGET_SLACK, content_budget)
-    return min(16_384, content_budget + diagnostic_slack)
-
-
-def _content_tokens_without_diagnostics(payload: dict[str, Any]) -> int:
-    content_payload = dict(payload)
-    content_payload.pop("diagnostics", None)
-    return count_payload_tokens(content_payload, DEFAULT_ENCODING)
 
 
 def _aggregate_system(samples: Sequence[dict[str, Any]], system: str) -> dict[str, Any]:
@@ -51,13 +30,21 @@ def _aggregate_system(samples: Sequence[dict[str, Any]], system: str) -> dict[st
         "tool_calls",
         "query_count",
         "file_read_calls",
+        "returned_slice_count",
     ):
         numeric = [float(value[key]) for value in values if key in value]
         if numeric:
             median = statistics.median(numeric)
             representative[key] = (
                 int(median)
-                if key in {"tokens", "tool_calls", "query_count", "file_read_calls"}
+                if key
+                in {
+                    "tokens",
+                    "tool_calls",
+                    "query_count",
+                    "file_read_calls",
+                    "returned_slice_count",
+                }
                 else round(median, 3)
             )
     representative["sample_count"] = len(values)
@@ -107,6 +94,8 @@ def _evaluate_v2_result(
 
     evidence_hits = 0
     role_hits = 0
+    relationship_role_hits = 0
+    relationship_role_total = 0
     for expected in task.required_evidence:
         matching = [
             item for item in slices if _item_contains_line(item, expected.path, expected.line)
@@ -119,6 +108,11 @@ def _evaluate_v2_result(
             or any(item.get("role") == expected.role for item in matching)
         ):
             role_hits += 1
+        if expected.role not in {None, "target"}:
+            relationship_role_total += 1
+            relationship_role_hits += int(
+                any(item.get("role") == expected.role for item in matching)
+            )
     recall = evidence_hits / len(task.required_evidence) if task.required_evidence else 1.0
     role_recall = role_hits / len(task.required_evidence) if task.required_evidence else 1.0
 
@@ -127,11 +121,6 @@ def _evaluate_v2_result(
     else:
         precise = sum(
             any(_slice_overlaps_range(item, permitted) for permitted in task.permitted_ranges)
-            or (
-                adaptive
-                and task.category in _IMPACT_CATEGORIES
-                and item.get("role") in _RELATIONSHIP_ROLES
-            )
             for item in slices
         )
         precision = precise / len(slices)
@@ -148,6 +137,18 @@ def _evaluate_v2_result(
         "status_matched": status_matched,
         "role_recall": role_recall,
         "next_tool_matched": next_tool_matched,
+        "f1": 2 * precision * recall / (precision + recall) if precision + recall else 0.0,
+        "success": bool(
+            target_found
+            and status_matched
+            and recall == 1.0
+            and role_recall == 1.0
+            and precision == 1.0
+            and next_tool_matched
+            and int(result.get("tokens", 0)) <= int(result.get("budget", task.token_budget))
+        ),
+        "relationship_role_hits": relationship_role_hits,
+        "relationship_role_total": relationship_role_total,
     }
 
 
@@ -262,6 +263,8 @@ def _summary(
         "expected_status_rate_100pct": status_rate == 1.0,
         "slice_recall_100pct": recall == 1.0,
         "slice_precision_at_least_95pct": precision >= 0.95,
+        "role_recall_100pct": role_recall == 1.0,
+        "continuation_accuracy_100pct": next_tool_rate == 1.0,
         "median_token_ratio_within_limit": token_ratio <= token_ratio_limit,
         "engine_p95_overhead_below_100ms": engine_latency_delta < 100.0,
     }
@@ -274,6 +277,19 @@ def _summary(
         gates["agent_tasks_passed"] = all(
             result["status"] == "passed" for result in execution_results
         )
+    modes: dict[str, list[dict[str, Any]]] = {}
+    for item in measured:
+        for mode, measurement in item.get("measurements", {}).items():
+            for sample in measurement.get("samples", []):
+                modes.setdefault(mode, []).append({**item, **sample, "measurements": {}})
+    if modes:
+        gates["all_modes_correct"] = all(
+            sample["adaptive"].get("success", False)
+            for samples in modes.values()
+            for sample in samples
+        )
+    relationship_total = sum(int(item.get("relationship_role_total", 0)) for item in adaptive)
+    relationship_hits = sum(int(item.get("relationship_role_hits", 0)) for item in adaptive)
     return {
         "task_count": len(results),
         "measured_task_count": len(measured),
@@ -283,18 +299,28 @@ def _summary(
         "adaptive_precision": round(precision, 4),
         "adaptive_role_recall": round(role_recall, 4),
         "adaptive_next_tool_rate": round(next_tool_rate, 4),
+        "adaptive_joint_success_rate": statistics.mean(
+            bool(item.get("success")) for item in adaptive
+        ),
+        "adaptive_f1": statistics.mean(float(item.get("f1", 0)) for item in adaptive),
+        "relationship_evidence_count": relationship_total,
+        "relationship_role_recall": relationship_hits / relationship_total
+        if relationship_total
+        else None,
+        "execution_status_counts": _status_counts(execution_results),
+        "execution_run": bool(execution_results),
         "baseline_recall": round(baseline_recall, 4),
         "baseline_target_rate": round(baseline_target_rate, 4),
         "adaptive_median_tokens": statistics.median(adaptive_tokens),
         "baseline_median_tokens": statistics.median(baseline_tokens),
-        "adaptive_median_query_count": statistics.median(
-            int(item.get("query_count", 0)) for item in adaptive
+        "adaptive_median_tool_calls": statistics.median(
+            int(item.get("tool_calls", 0)) for item in adaptive
         ),
         "baseline_median_query_count": statistics.median(
             int(item.get("query_count", 0)) for item in baseline
         ),
-        "adaptive_median_file_read_calls": statistics.median(
-            int(item.get("file_read_calls", 0)) for item in adaptive
+        "adaptive_median_returned_slices": statistics.median(
+            int(item.get("returned_slice_count", 0)) for item in adaptive
         ),
         "baseline_median_file_read_calls": statistics.median(
             int(item.get("file_read_calls", 0)) for item in baseline
@@ -308,6 +334,13 @@ def _summary(
         "baseline_engine_p95_latency_ms": round(_p95(baseline_engine_latency), 3),
         "engine_p95_latency_delta_ms": round(engine_latency_delta, 3),
         "by_repo": _by_repo_summary(measured),
+        "by_category": {
+            category: _result_group_summary(
+                [item for item in measured if item["category"] == category]
+            )
+            for category in sorted({item["category"] for item in measured})
+        },
+        "by_mode": {mode: _result_group_summary(samples) for mode, samples in modes.items()},
         "quality_gates": quality["gates"],
         "gates": gates,
         "release_gates_passed": all(gates.values()),
@@ -319,6 +352,14 @@ def _by_repo_summary(results: Sequence[dict[str, Any]]) -> dict[str, Any]:
     for result in results:
         grouped.setdefault(str(result["repo"]), []).append(result)
     return {repo: _result_group_summary(items) for repo, items in sorted(grouped.items())}
+
+
+def _status_counts(results: Sequence[dict[str, Any]]) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for result in results:
+        status = str(result.get("status", "not_run"))
+        counts[status] = counts.get(status, 0) + 1
+    return counts
 
 
 def _result_group_summary(results: Sequence[dict[str, Any]]) -> dict[str, Any]:
@@ -342,6 +383,10 @@ def _result_group_summary(results: Sequence[dict[str, Any]]) -> dict[str, Any]:
         status_counts[status] = status_counts.get(status, 0) + 1
     return {
         "task_count": len(results),
+        "adaptive_joint_success_rate": statistics.mean(
+            bool(item.get("success")) for item in adaptive
+        ),
+        "adaptive_f1": statistics.mean(float(item.get("f1", 0)) for item in adaptive),
         "adaptive_sample_count": len(adaptive_samples),
         "baseline_sample_count": len(baseline_samples),
         "adaptive_status_counts": dict(sorted(status_counts.items())),
@@ -360,14 +405,14 @@ def _result_group_summary(results: Sequence[dict[str, Any]]) -> dict[str, Any]:
         ),
         "adaptive_median_tokens": statistics.median(adaptive_tokens),
         "baseline_median_tokens": statistics.median(baseline_tokens),
-        "adaptive_median_query_count": statistics.median(
-            int(item.get("query_count", 0)) for item in adaptive
+        "adaptive_median_tool_calls": statistics.median(
+            int(item.get("tool_calls", 0)) for item in adaptive
         ),
         "baseline_median_query_count": statistics.median(
             int(item.get("query_count", 0)) for item in baseline
         ),
-        "adaptive_median_file_read_calls": statistics.median(
-            int(item.get("file_read_calls", 0)) for item in adaptive
+        "adaptive_median_returned_slices": statistics.median(
+            int(item.get("returned_slice_count", 0)) for item in adaptive
         ),
         "baseline_median_file_read_calls": statistics.median(
             int(item.get("file_read_calls", 0)) for item in baseline
@@ -393,7 +438,10 @@ def _selected_system_samples(
     for result in results:
         mode = str(result["selected_mode"])
         mode_measurements = result.get("measurements", {}).get(mode, {})
-        for sample in mode_measurements.get("samples", []):
+        selected = mode_measurements.get("samples", [])
+        if not selected:
+            samples.append(result[system])
+        for sample in selected:
             value = sample.get(system) if isinstance(sample, dict) else None
             if isinstance(value, dict):
                 samples.append(value)
