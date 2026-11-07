@@ -9,6 +9,7 @@ directory walks and for ignore-rule unit tests. Entrypoint: ``load_ignore_filter
 from __future__ import annotations
 
 import fnmatch
+import functools
 import os
 import subprocess
 from dataclasses import dataclass
@@ -218,6 +219,10 @@ class IgnoreFilter:
         except Exception:
             return cls([])
 
+    @property
+    def _root_str(self) -> str:
+        return str(self._root).rstrip("/")
+
     def is_ignored(self, rel_path: str, *, is_dir: bool = False) -> bool:
         rel_path = _normalize_rel(rel_path)
         if not rel_path or not self._rules:
@@ -306,15 +311,22 @@ class IgnoreFilter:
         )
 
     def _matches_rule(self, rel_path: str, rule: IgnoreRule) -> bool:
-        target_abs = self._root.joinpath(*PurePosixPath(rel_path).parts)
+        # String prefix checks; pathlib per rule per path dominated scan time.
         if rule.anchored:
-            try:
-                anchor_rel = target_abs.relative_to(rule.anchor).as_posix()
-            except ValueError:
+            anchor = _anchor_prefix(str(rule.anchor))
+            target = f"{self._root_str}/{rel_path}"
+            if not target.startswith(anchor):
                 return False
-            return fnmatch.fnmatch(anchor_rel, rule.pattern)
-        basename = PurePosixPath(rel_path).name
+            return fnmatch.fnmatch(target[len(anchor) :], rule.pattern)
+        basename = rel_path.rsplit("/", 1)[-1]
         return fnmatch.fnmatch(basename, rule.pattern)
+
+
+@functools.lru_cache(maxsize=4096)
+def _anchor_prefix(anchor: str) -> str:
+    """``anchor/`` with a trailing slash, so prefix tests respect path components."""
+
+    return anchor.rstrip("/") + "/"
 
 
 def _rules_from_file(path: Path, source: str) -> List[IgnoreRule]:

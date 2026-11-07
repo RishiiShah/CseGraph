@@ -39,10 +39,12 @@ def build_impact_context(
 ) -> ContextResponse | None:
     # Import after freshness initialization to avoid its coordinator import cycle.
     from csegraph._core.retrieval.adaptive_expansion import (
-        _adjacent_impact_edges,
-        _bridged_impact_nodes,
+        _level_other_nodes,
         _relationship_role,
     )
+    from csegraph._core.retrieval.impact_batch import ImpactBatch
+
+    batch = ImpactBatch(index)
 
     all_seeds = [node_id for node_id in dict.fromkeys(seed_symbol_ids) if node_id]
     if not all_seeds:
@@ -83,11 +85,16 @@ def build_impact_context(
             order.append(seed)
         for level in range(1, max(1, depth) + 1):
             next_frontier: list[str] = []
+            adjacency = batch.adjacent(frontier, _IMPACT_EDGE_CEILING)
+            bridged_map = batch.bridged(
+                _level_other_nodes(adjacency, frontier),
+                _IMPACT_NODE_CEILING,
+            )
             for node_id in frontier:
                 if len(distances) >= _IMPACT_NODE_CEILING or edge_budget <= 0:
                     traversal_limited = True
                     break
-                rows = _adjacent_impact_edges(index, node_id, edge_budget)
+                rows = adjacency.get(node_id, [])[:edge_budget]
                 edge_budget -= len(rows)
                 for row in rows:
                     source = str(row["source"])
@@ -101,9 +108,7 @@ def build_impact_context(
                         if level == 1 or row["relation"] == "tested_by"
                         else "cascade"
                     )
-                    for candidate, _ in _bridged_impact_nodes(
-                        index, other, level, _IMPACT_NODE_CEILING
-                    ):
+                    for candidate in bridged_map.get(other, [other]):
                         if candidate in distances or len(distances) >= _IMPACT_NODE_CEILING:
                             continue
                         distances[candidate] = level
@@ -142,6 +147,9 @@ def build_impact_context(
         slices=[],
         missing=seed_missing,
     )
+    # Token count of the whole response is O(size); keep a running sum per slice
+    # and take the exact count only when the sum says the budget is exceeded.
+    running_tokens = _response_tokens(response)
     for row in ordered:
         line_range = _line_range(row)
         if line_range is None:
@@ -176,8 +184,13 @@ def build_impact_context(
                 code=code,
             )
         )
-        if _response_tokens(response) > token_budget:
-            required_budget = _response_tokens(response)
+        slice_cost = count_payload_tokens(to_dict(response.slices[-1]), DEFAULT_ENCODING)
+        if running_tokens + slice_cost <= token_budget:
+            running_tokens += slice_cost
+        elif (exact := _response_tokens(response)) <= token_budget:
+            running_tokens = exact
+        else:
+            required_budget = exact
             response.slices.pop()
             missing.append(
                 {
@@ -187,6 +200,18 @@ def build_impact_context(
                     "required_budget": required_budget,
                 }
             )
+
+    # Running sums undercount slightly; drop the tail until the exact total fits.
+    while response.slices and _response_tokens(response) > token_budget:
+        dropped = response.slices.pop()
+        missing.append(
+            {
+                "kind": "source",
+                "path": dropped.path,
+                "lines": dropped.lines,
+                "required_budget": _response_tokens(response),
+            }
+        )
 
     if (missing or response.missing) and not response.slices:
         response.status = ContextStatus.INSUFFICIENT
