@@ -18,8 +18,18 @@ def to_dict(value: Any) -> Any:
         PathEdge,
         PathResult,
         PathStep,
+        RefreshResult,
     )
 
+    if isinstance(value, RefreshResult):
+        refresh_payload = {
+            item.name: to_dict(getattr(value, item.name))
+            for item in fields(value)
+            if item.name != "token_budget"
+        }
+        if value.token_budget is not None:
+            _fit_refresh_payload(refresh_payload, value.token_budget)
+        return refresh_payload
     if isinstance(value, ContextResponse):
         payload: Dict[str, Any] = {
             "schema_version": value.schema_version,
@@ -143,3 +153,63 @@ def to_dict(value: Any) -> Any:
     if isinstance(value, dict):
         return {key: to_dict(item) for key, item in value.items()}
     return value
+
+
+def _fit_refresh_payload(payload: Dict[str, Any], budget: int) -> None:
+    from csegraph._core.retrieval.token_budget import (
+        DEFAULT_ENCODING,
+        count_payload_tokens,
+        validate_token_budget,
+    )
+
+    validate_token_budget(budget)
+
+    def fits() -> bool:
+        return count_payload_tokens(payload, DEFAULT_ENCODING) <= budget
+
+    if fits():
+        return
+    payload.pop("timings_ms", None)
+    for key in list(payload):
+        if payload[key] is None or payload[key] == [] or payload[key] == {}:
+            del payload[key]
+    omitted: Dict[str, int] = {}
+    payload["omitted"] = omitted
+    # Keep exact counters and source ahead of repetitive metadata.
+    for key in (
+        "unchanged_files",
+        "changed_symbols",
+        "impacted_files",
+        "changed_files",
+        "deleted_files",
+        "parse_errors",
+        "warnings",
+    ):
+        items = payload.get(key)
+        if not items:
+            continue
+        total = len(items)
+        while items and not fits():
+            items = (
+                dict(list(items.items())[: len(items) // 2])
+                if isinstance(items, dict)
+                else items[: len(items) // 2]
+            )
+            omitted[key] = total - len(items)
+            if items:
+                payload[key] = items
+            else:
+                payload.pop(key, None)
+    context = payload.get("context")
+    if isinstance(context, dict) and not fits():
+        for key in ("diagnostics", "warnings", "missing", "candidates", "next"):
+            item = context.pop(key, None)
+            if item:
+                omitted[f"context.{key}"] = len(item) if isinstance(item, (list, dict)) else 1
+        while context.get("slices") and not fits():
+            context["slices"].pop()
+            omitted["context.slices"] = omitted.get("context.slices", 0) + 1
+            if not context["slices"]:
+                context["status"] = "insufficient"
+                context["missing"] = [{"kind": "response_budget"}]
+    assert fits(), "refresh counters and omission markers exceed token budget"

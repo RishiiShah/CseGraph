@@ -38,6 +38,7 @@ class RefreshResult:
     impacted_files: List[str] = field(default_factory=list)
     context: Optional["ContextResponse"] = None
     timings_ms: Dict[str, float] = field(default_factory=dict)
+    token_budget: Optional[int] = field(default=None, repr=False)
 
 
 class ContextStatus(str, Enum):
