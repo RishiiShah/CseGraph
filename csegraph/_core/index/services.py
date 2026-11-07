@@ -295,6 +295,7 @@ class RefreshService:
                     cache_misses=cache.misses,
                     unchanged_files=sorted(set(stored.keys()) - set(changed) - set(deleted)),
                     timings_ms=timings_ms,
+                    token_budget=context_token_budget if include_context else None,
                 )
 
             start = time.perf_counter()
@@ -436,6 +437,7 @@ class RefreshService:
                 impacted_files=impacted_files,
                 context=impacted_context,
                 timings_ms=timings_ms,
+                token_budget=context_token_budget if include_context else None,
             )
         finally:
             index.close()

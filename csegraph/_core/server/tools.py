@@ -39,7 +39,7 @@ TOOLS: list[Tool] = [
                     "minimum": 256,
                     "maximum": 16384,
                     "default": 1600,
-                    "description": "Maximum tokens for pushed context.",
+                    "description": "Maximum tokens for the complete refresh response, including metadata.",
                 },
             },
             "required": ["repo"],

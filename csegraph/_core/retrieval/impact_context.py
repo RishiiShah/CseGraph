@@ -6,6 +6,7 @@ database also returns the changed symbols and their cascading dependents.
 
 from __future__ import annotations
 
+import heapq
 from typing import Any, Iterable, Mapping, Sequence
 
 from csegraph._core.core.models import ContextResponse, ContextSlice, ContextStatus
@@ -23,6 +24,7 @@ IMPACT_CONTEXT_TOKEN_BUDGET = 1_600
 IMPACT_CONTEXT_DEPTH = 2
 _IMPACT_NODE_CEILING = 160
 _IMPACT_EDGE_CEILING = 400
+_SOURCE_CHAR_CEILING = 262_144
 
 
 def build_impact_context(
@@ -42,21 +44,39 @@ def build_impact_context(
         _relationship_role,
     )
 
-    # shortcut: seeds bypass expansion caps; bound selection if large refreshes become slow.
-    seeds = [node_id for node_id in dict.fromkeys(seed_symbol_ids) if node_id]
-    if not seeds:
+    all_seeds = [node_id for node_id in dict.fromkeys(seed_symbol_ids) if node_id]
+    if not all_seeds:
         return None
+
+    task_tokens = _task_tokens(task)
+    seed_rows = heapq.nsmallest(
+        _IMPACT_NODE_CEILING,
+        (
+            row
+            for offset in range(0, len(all_seeds), 400)
+            for row in _load_rows(index, all_seeds[offset : offset + 400]).values()
+        ),
+        key=lambda row: (
+            _role_priority((seed_roles or {}).get(str(row["id"]), "changed")),
+            -_task_overlap(row, task_tokens),
+            str(row["path"]),
+            int(row.get("start_line") or 0),
+        ),
+    )
+    seeds = [str(row["id"]) for row in seed_rows]
 
     distances: dict[str, int] = {}
     roles: dict[str, str] = {}
     order: list[str] = []
-    task_tokens = _task_tokens(task)
     edge_budget = _IMPACT_EDGE_CEILING
+    traversal_limited = False
     primary_seeds = [seed for seed in seeds if (seed_roles or {}).get(seed) != "impacted"]
 
     # Discover direct roles before seeding dependents unreachable through symbol edges.
     for seed_group in (primary_seeds, seeds):
-        frontier = [seed for seed in seed_group if seed not in distances]
+        frontier = [seed for seed in seed_group if seed not in distances][
+            : max(0, _IMPACT_NODE_CEILING - len(distances))
+        ]
         for seed in frontier:
             distances[seed] = 0
             roles[seed] = (seed_roles or {}).get(seed, "changed")
@@ -65,6 +85,7 @@ def build_impact_context(
             next_frontier: list[str] = []
             for node_id in frontier:
                 if len(distances) >= _IMPACT_NODE_CEILING or edge_budget <= 0:
+                    traversal_limited = True
                     break
                 rows = _adjacent_impact_edges(index, node_id, edge_budget)
                 edge_budget -= len(rows)
@@ -105,6 +126,12 @@ def build_impact_context(
             int(row.get("start_line") or 0),
         )
     )
+    omitted_seeds = len(set(all_seeds) - distances.keys())
+    seed_missing: list[dict[str, Any]] = (
+        [{"kind": "seed_limit", "omitted": omitted_seeds}] if omitted_seeds else []
+    )
+    if traversal_limited:
+        seed_missing.append({"kind": "traversal_limit"})
     missing: list[dict[str, Any]] = []
     for row in ordered:
         row["_impact_role"] = roles.get(str(row["id"]), "context")
@@ -113,17 +140,30 @@ def build_impact_context(
         schema_version=ADAPTIVE_SCHEMA_VERSION,
         status=ContextStatus.READY,
         slices=[],
+        missing=seed_missing,
     )
     for row in ordered:
         line_range = _line_range(row)
         if line_range is None:
             continue
-        code = read_source_lines(
-            repo_root,
-            str(row["path"]),
-            line_range[0],
-            line_range[1],
-        )
+        try:
+            code = read_source_lines(
+                repo_root,
+                str(row["path"]),
+                line_range[0],
+                line_range[1],
+                max_chars=_SOURCE_CHAR_CEILING,
+            )
+        except OverflowError:
+            missing.append(
+                {
+                    "kind": "source_limit",
+                    "path": str(row["path"]),
+                    "lines": line_range,
+                    "max_chars": _SOURCE_CHAR_CEILING,
+                }
+            )
+            continue
         if not code:
             continue
         response.slices.append(
@@ -148,7 +188,7 @@ def build_impact_context(
                 }
             )
 
-    if missing and not response.slices:
+    if (missing or response.missing) and not response.slices:
         response.status = ContextStatus.INSUFFICIENT
     for item in missing:
         response.missing.append(item)
@@ -156,7 +196,7 @@ def build_impact_context(
             response.missing.pop()
             break
 
-    return response if response.slices or missing else None
+    return response if response.slices or response.missing or missing else None
 
 
 def _role_priority(role: str) -> int:

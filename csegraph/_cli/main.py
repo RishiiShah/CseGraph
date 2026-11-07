@@ -75,7 +75,7 @@ def _build_parser() -> argparse.ArgumentParser:
         type=int,
         default=1600,
         metavar="N",
-        help="Maximum tokens for pushed context.",
+        help="Maximum tokens for the complete JSON refresh response.",
     )
     _add_json(refresh)
 

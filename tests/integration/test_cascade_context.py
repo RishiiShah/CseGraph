@@ -219,6 +219,7 @@ def test_refresh_task_prioritizes_context_and_respects_budget(tmp_path: Path):
     assert set(context["slices"][0]) == {"path", "lines", "symbol", "role", "code"}
     assert context["slices"][0]["code"] == "def omega():\n    return 4\n"
     assert count_payload_tokens(context, "o200k_base") <= 256
+    assert count_payload_tokens(payload, "o200k_base") <= 256
 
 
 def test_oversized_changed_symbol_does_not_hide_smaller_context(tmp_path: Path):
@@ -366,3 +367,35 @@ def test_refresh_rejects_invalid_context_budget_before_writing(tmp_path: Path, b
     with pytest.raises((ValueError, TypeError), match="token_budget"):
         FreshnessCoordinator(db).explicit_refresh(tmp_path, token_budget=budget)
     assert not db.exists()
+
+
+def test_large_refresh_bounds_source_reads_and_keeps_late_task_match(tmp_path: Path, monkeypatch):
+    from csegraph._core.retrieval import impact_context
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    source = repo / "app.py"
+    source.write_text(
+        "\n".join(f"def entry_{i}():\n    return {i}\n" for i in range(600))
+        + "\ndef zz_requested():\n    return 1\n"
+    )
+    db = str(repo / ".csegraph" / "index.db")
+    IndexService(db).index(repo)
+    source.write_text(source.read_text() + "\n# changed\n")
+    reads = []
+    read_source = impact_context.read_source_lines
+
+    def record_read(*args, **kwargs):
+        reads.append(args)
+        return read_source(*args, **kwargs)
+
+    monkeypatch.setattr(impact_context, "read_source_lines", record_read)
+
+    result = RefreshService(db).refresh(task="Inspect zz_requested", context_token_budget=4000)
+
+    assert result.symbols_indexed == 601
+    assert result.context is not None
+    assert result.context.slices[0].symbol == "zz_requested"
+    assert len(reads) <= 160
+    assert {"kind": "seed_limit", "omitted": 441} in result.context.missing
+    assert {"kind": "traversal_limit"} in result.context.missing
