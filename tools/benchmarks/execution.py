@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import os
 import subprocess
+import tempfile
 import time
 from pathlib import Path
 from typing import Mapping, Sequence
 
+from csegraph._core.languages.base import sha256_file
 from tools.benchmarks.models import AdaptiveBenchmarkTask, CommandResult, TaskExecutionResult
+from tools.benchmarks.workspace import _is_benchmark_artifact_path, copy_benchmark_repository
 
 
 def execute_benchmark_task(
@@ -32,7 +35,22 @@ def execute_benchmark_task(
     command = tuple(agent_command or task.agent_command)
     if not command:
         return TaskExecutionResult(status="skipped", reason="no agent command was supplied")
-    before = set(_git_changed_files(repo))
+    if not task.test_command or not task.hidden_checks:
+        return TaskExecutionResult(
+            status="invalid_task", reason="agent tasks require tests and hidden checks"
+        )
+    with tempfile.TemporaryDirectory(prefix="csegraph-agent-task-") as temporary:
+        workspace = Path(temporary) / "repo"
+        copy_benchmark_repository(repo, workspace)
+        return _execute_in_workspace(task, workspace, command, environment)
+
+
+def _execute_in_workspace(
+    task: AdaptiveBenchmarkTask,
+    repo: Path,
+    command: Sequence[str],
+    environment: Mapping[str, str] | None,
+) -> TaskExecutionResult:
     variables = {
         "task": task.task,
         "target": task.target or "",
@@ -44,6 +62,7 @@ def execute_benchmark_task(
     )
     if setup is not None and setup.returncode != 0:
         return TaskExecutionResult(status="setup_failed", setup=setup)
+    before = _source_hashes(repo)
     agent = _run_task_command(command, repo, task.timeout_seconds, environment, variables)
     if agent is None or agent.returncode != 0:
         return TaskExecutionResult(status="agent_failed", setup=setup, agent=agent)
@@ -54,10 +73,15 @@ def execute_benchmark_task(
         if (result := _run_task_command(check, repo, task.timeout_seconds, environment, variables))
         is not None
     )
-    changed = tuple(sorted(set(_git_changed_files(repo)) - before))
+    after = _source_hashes(repo)
+    changed = tuple(
+        sorted(path for path in before.keys() | after.keys() if before.get(path) != after.get(path))
+    )
     permitted_ok = set(changed).issubset(set(task.permitted_files))
     passed = (
-        (test is None or test.returncode == 0)
+        bool(changed)
+        and test is not None
+        and test.returncode == 0
         and all(result.returncode == 0 for result in hidden)
         and permitted_ok
     )
@@ -72,27 +96,12 @@ def execute_benchmark_task(
     )
 
 
-def _git_changed_files(repo: Path) -> tuple[str, ...]:
-    try:
-        result = subprocess.run(
-            ["git", "-C", str(repo), "status", "--porcelain=v1", "-z"],
-            check=False,
-            capture_output=True,
-            timeout=10,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return ()
-    if result.returncode != 0:
-        return ()
-    paths: list[str] = []
-    for entry in result.stdout.decode("utf-8", errors="replace").split("\0"):
-        if not entry:
-            continue
-        path = entry[3:] if len(entry) > 3 else entry
-        if " -> " in path:
-            path = path.split(" -> ", 1)[1]
-        paths.append(path)
-    return tuple(sorted(set(paths)))
+def _source_hashes(repo: Path) -> dict[str, str]:
+    return {
+        path.relative_to(repo).as_posix(): sha256_file(path)
+        for path in repo.rglob("*")
+        if path.is_file() and not _is_benchmark_artifact_path(path.relative_to(repo))
+    }
 
 
 def _run_task_command(

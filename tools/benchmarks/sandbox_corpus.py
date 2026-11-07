@@ -53,7 +53,7 @@ def build_sandbox_corpus(
         if not symbols:
             raise ValueError(f"sandbox repository {spec.path!r} has no supported symbols")
         for position in range(target_count):
-            symbol = symbols[position % len(symbols)]
+            symbol = symbols[round(position * (len(symbols) - 1) / max(1, target_count - 1))]
             category, template = spec.scenario_templates[position % len(spec.scenario_templates)]
             prompt = f"{template.format(name=symbol.name)} in {symbol.path}"
             task_id = _task_id(spec.name, category, symbol, position)
@@ -87,7 +87,7 @@ def build_sandbox_corpus(
             )
     payload = {
         "schema_version": TASK_SCHEMA_VERSION_V2,
-        "corpus_version": "2026.07.11-sandbox-agent-v2",
+        "corpus_version": "2026.11.06-sandbox-lookup-v3",
         "tier": "sandbox",
         "status": "ready",
         "repositories": repositories,

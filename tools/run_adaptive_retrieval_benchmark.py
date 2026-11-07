@@ -42,9 +42,7 @@ from tools.benchmarks.models import (
 from tools.benchmarks.quality import corpus_completeness, corpus_quality
 from tools.benchmarks.reporting import (
     _aggregate_system,
-    _content_tokens_without_diagnostics,
     _context_task_kind,
-    _diagnostic_measurement_budget,
     _evaluate_v2_result,
     _precision,
     _recall,
@@ -60,8 +58,8 @@ from tools.benchmarks.workspace import (
     prepare_benchmark_repository,
 )
 
-REPORT_SCHEMA_VERSION = "csegraph-adaptive-retrieval-report-v4"
-RUNNER_VERSION = "2.3"
+REPORT_SCHEMA_VERSION = "csegraph-adaptive-retrieval-report-v5"
+RUNNER_VERSION = "3.0"
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -343,6 +341,16 @@ def _run_retrieval_task(
             "next_tool_matched": True,
         }
     execution = None
+    for measurement in measurements.values():
+        for system in ("baseline", "adaptive"):
+            if uses_v2_expectations:
+                for sample in measurement["samples"]:
+                    sample[system].update(
+                        _evaluate_v2_result(task, sample[system], adaptive=system == "adaptive")
+                    )
+                measurement[system].update(
+                    _evaluate_v2_result(task, measurement[system], adaptive=system == "adaptive")
+                )
     if execute_tasks:
         execution = asdict(
             execute_benchmark_task(
@@ -430,8 +438,8 @@ def _measure_pair(
             task=request,
             target=task.visible_target,
             task_kind=_context_task_kind(task.category),
-            token_budget=_diagnostic_measurement_budget(task, budget),
-            diagnostic=True,
+            token_budget=budget,
+            diagnostic=False,
         )
     )
     adaptive_observed_ms = (time.perf_counter() - adaptive_started) * 1000
@@ -439,8 +447,7 @@ def _measure_pair(
     adaptive_diagnostics = adaptive_payload.get("diagnostics") or {}
     adaptive_usage = adaptive_diagnostics.get("usage") or {}
     adaptive_engine_ms = float(adaptive_usage.get("latency_ms") or adaptive_observed_ms)
-    adaptive_diagnostic_tokens = int(adaptive_usage.get("tokens") or response_tokens(adaptive))
-    adaptive_tokens = _content_tokens_without_diagnostics(adaptive_payload)
+    adaptive_tokens = response_tokens(adaptive)
     target_slice = next((item for item in adaptive.slices if item.role == "target"), None)
     adaptive_target = (
         {
@@ -477,8 +484,6 @@ def _measure_pair(
             "status": adaptive_payload["status"],
             "budget": budget,
             "tokens": adaptive_tokens,
-            "diagnostic_tokens": adaptive_diagnostic_tokens,
-            "diagnostic_budget": _diagnostic_measurement_budget(task, budget),
             "measurement": adaptive_usage.get("measurement") or token_measurement("o200k_base"),
             "tool_observed_latency_ms": round(adaptive_observed_ms, 3),
             "tool_latency_ms": round(adaptive_observed_ms, 3),
@@ -487,8 +492,7 @@ def _measure_pair(
                 max(0.0, adaptive_observed_ms - adaptive_engine_ms), 3
             ),
             "tool_calls": 1,
-            "query_count": int(adaptive_usage.get("query_count") or 1),
-            "file_read_calls": len(adaptive.slices),
+            "returned_slice_count": len(adaptive.slices),
             "cache": adaptive_usage.get("cache", "disabled"),
             "paths": sorted({item.path for item in adaptive.slices}),
             "target": adaptive_target,

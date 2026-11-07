@@ -27,7 +27,7 @@ from tools.adaptive_benchmark import (
 from tools.benchmarks import agent as benchmark_agent
 from tools.benchmarks.agent import AgentScenarioPolicy, RepositoryAgent, RepositoryAgentProfile
 from tools.benchmarks.models import BenchmarkPermittedRange
-from tools.benchmarks.reporting import _diagnostic_measurement_budget, _evaluate_v2_result
+from tools.benchmarks.reporting import _evaluate_v2_result
 from tools.benchmarks.sandbox import SANDBOX_REPOSITORIES, validate_sandbox_manifest
 from tools.generate_sandbox_stress_corpus import generate_sandbox_corpora
 from tools.run_adaptive_retrieval_benchmark import (
@@ -96,19 +96,7 @@ def test_repository_agent_does_not_use_hidden_target_and_records_tool_trace(tmp_
     assert result.usage["tool_calls"] >= result.usage["query_count"]
 
 
-def test_diagnostic_measurement_budget_scales_with_content_budget():
-    task = AdaptiveBenchmarkTask(
-        id="budgeted",
-        repo="sandbox/tiny",
-        commit="0" * 40,
-        category="cross-file",
-        task="Trace callers",
-    )
-
-    assert _diagnostic_measurement_budget(task, 1440) >= 2880
-
-
-def test_benchmark_precision_accepts_role_scoped_impact_context():
+def test_benchmark_precision_rejects_unjudged_role_scoped_context():
     task = AdaptiveBenchmarkTask(
         id="impact",
         repo="fixture",
@@ -127,7 +115,7 @@ def test_benchmark_precision_accepts_role_scoped_impact_context():
         ],
     }
 
-    assert _evaluate_v2_result(task, result, adaptive=True)["precision"] == 1.0
+    assert _evaluate_v2_result(task, result, adaptive=True)["precision"] == 0.5
 
 
 def test_repository_agent_uses_explicit_visible_editor_target(tmp_path: Path):
@@ -761,6 +749,7 @@ def test_corpus_quality_warns_for_flattering_retrieval_corpus(tmp_path: Path):
         category="definition",
         task="Explain greet",
         target="greet",
+        visible_target="greet",
         expected_status="ready",
         expected_target=None,
         required_evidence=(),
@@ -801,6 +790,7 @@ def test_release_corpus_quality_fails_on_serious_retrieval_gaps(tmp_path: Path):
         category="definition",
         task="Explain greet",
         target="greet",
+        visible_target="greet",
         expected_status="ready",
     )
     corpus = AdaptiveBenchmarkCorpus(
@@ -897,7 +887,7 @@ def test_runner_reports_index_diagnostics_and_adaptive_usage(tmp_path: Path):
     report = json.loads(output.read_text(encoding="utf-8"))
     repository = report["repositories"]["fixture"]
     task = report["tasks"][0]
-    assert REPORT_SCHEMA_VERSION == "csegraph-adaptive-retrieval-report-v4"
+    assert REPORT_SCHEMA_VERSION == "csegraph-adaptive-retrieval-report-v5"
     assert repository["workspace_hygiene"]["clean"] is True
     assert repository["index"]["files_indexed"] == 1
     assert repository["index"]["cache_misses"] == 1
@@ -960,7 +950,7 @@ def test_local_sandbox_stress_corpus_loads_and_has_perf_coverage(
     assert quality["gates"]["structural_followup_coverage"] is True
     assert quality["gates"]["insufficient_budget_coverage"] is True
     assert quality["gates"]["required_test_evidence"] is True
-    assert quality["gates"]["exact_target_ratio_at_most_90pct"] is False
+    assert quality["gates"]["exact_target_ratio_at_most_90pct"] is True
     assert "exact_target_ratio_at_most_90pct" not in quality["enforced_gate_names"]
     assert quality["passed"] is True
 
@@ -996,7 +986,7 @@ def test_local_sandbox_broad_corpus_covers_all_local_sandboxes(
     assert quality["gates"]["structural_followup_coverage"] is True
     assert quality["gates"]["insufficient_budget_coverage"] is True
     assert quality["gates"]["required_test_evidence"] is True
-    assert quality["gates"]["exact_target_ratio_at_most_90pct"] is False
+    assert quality["gates"]["exact_target_ratio_at_most_90pct"] is True
     assert "exact_target_ratio_at_most_90pct" not in quality["enforced_gate_names"]
     assert quality["passed"] is True
 
@@ -1283,3 +1273,4 @@ def test_agent_task_executor_runs_argv_checks_and_enforces_permitted_files(
     assert result.status == "passed"
     assert result.changed_files == ("app.py",)
     assert result.permitted_files_ok is True
+    assert (repo / "app.py").read_text() == "VALUE = 1\n"
