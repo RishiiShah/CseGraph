@@ -60,3 +60,19 @@ def test_reference_fanout_cap_reports_count_by_distance(tmp_path: Path):
     assert packed["more"]["count"] == len(hits) - 1
     assert sum(packed["more"]["by_distance"].values()) == packed["more"]["count"]
     assert len(packed["files"]) + len(packed["references"]) == 1
+
+
+def test_ambiguous_target_packs_top_candidate_and_lists_alternatives(tmp_path: Path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "one.py").write_text("def main():\n    return 1\n")
+    (repo / "two.py").write_text("def main():\n    return 2\n")
+    db = str(repo / ".csegraph" / "index.db")
+    IndexService(db).index(repo)
+    payload = FileContextService(db).retrieve(
+        ContextRequest(task="Edit main", repo=str(repo), target="main")
+    )
+    assert payload["status"] == "ambiguous"
+    assert payload["target"] is not None
+    assert len(payload["candidates"]) == 2
+    assert {c["path"] for c in payload["candidates"]} == {"one.py", "two.py"}
