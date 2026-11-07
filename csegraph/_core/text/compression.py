@@ -69,9 +69,6 @@ _INTERNAL_WORDS = frozenset(
         "basically",
         "currently",
         "essentially",
-        "and",
-        "or",
-        "but",
         "to",
         "of",
         "in",
@@ -94,7 +91,6 @@ _INTERNAL_WORDS = frozenset(
         "be",
         "been",
         "being",
-        "it",
         "its",
         "will",
         "would",
@@ -103,6 +99,9 @@ _INTERNAL_WORDS = frozenset(
         "should",
     }
 )
+
+LOGIC_WORDS = frozenset({"and", "or", "but", "not", "no", "never", "without"})
+"""Words that carry truth or negation. Never dropped by any profile."""
 
 _WORD_PATTERN = re.compile(r"\b[A-Za-z][A-Za-z'-]*\b")
 _WHITESPACE_PATTERN = re.compile(r"\s+")
@@ -151,7 +150,12 @@ def _compress_segment(segment: str, stopwords: frozenset[str]) -> str:
             flags=re.IGNORECASE,
         )
     segment = _WORD_PATTERN.sub(
-        lambda match: "" if match.group(0).casefold() in stopwords else match.group(0),
+        lambda match: (
+            ""
+            if match.group(0).casefold() in stopwords
+            and match.group(0).casefold() not in LOGIC_WORDS
+            else match.group(0)
+        ),
         segment,
     )
     return segment
