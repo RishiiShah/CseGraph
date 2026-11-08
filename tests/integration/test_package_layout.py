@@ -22,8 +22,6 @@ CORE_LANGUAGE_DEPENDENCIES = [
     "tree-sitter-javascript>=0.23",
 ]
 
-BENCHMARK_DEPENDENCIES = ["tiktoken>=0.13,<1"]
-
 
 def _pyproject_data(path: Path) -> dict:
     pyproject = path / "pyproject.toml"
@@ -86,8 +84,7 @@ def test_one_distribution_package_layout_and_versions():
     assert root_project["requires-python"] == ">=3.10"
     assert root_project["dependencies"] == CORE_RUNTIME_DEPENDENCIES + CORE_LANGUAGE_DEPENDENCIES
     optional_deps = root_project.get("optional-dependencies", {})
-    assert set(optional_deps) == {"test", "dev", "benchmark"}
-    assert optional_deps["benchmark"] == BENCHMARK_DEPENDENCIES
+    assert set(optional_deps) == {"test", "dev"}
     assert all("watchfiles" not in dependency for dependency in optional_deps["dev"])
     assert "context engine" in root_project["description"]
     assert root_project["scripts"] == {"csegraph": "csegraph._cli.main:main"}
@@ -397,6 +394,7 @@ def test_release_hardening_files_and_vscode_audit_override():
         "CHANGELOG.md",
         "RELEASE.md",
         "SUPPORT.md",
+        "README.md",
         "docs/architecture.md",
         "docs/benchmarks.md",
     ]

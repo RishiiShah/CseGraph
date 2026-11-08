@@ -14,10 +14,10 @@ cd CseGraph
 python -m venv env
 source env/bin/activate
 
-# Install the package, tests, development tools, and benchmark tooling.
+# Install the package, tests, and development tools.
 # Runtime language grammars are normal package dependencies in CseGraph 2.x.
 python -m pip install --upgrade pip
-python -m pip install -e ".[test,dev,benchmark]"
+python -m pip install -e ".[test,dev]"
 
 # Verify the setup
 python -m pytest tests/ -q
@@ -103,6 +103,28 @@ Do not expose a new public API without tests and documentation.
 For large design changes or new public surfaces, open an issue before investing
 in a full implementation.
 
+## Do not use CseGraph on CseGraph
+
+Do not index this repository with CseGraph, and do not rely on CseGraph output
+when changing CseGraph. A bug in the indexer or retrieval can return wrong or empty
+context about the code that has the bug, and then the tool you debug with is the tool
+that is broken.
+
+Rules:
+
+- Explore and edit this repository with `rg`, `git`, and direct file reads.
+- Benchmarks run only on pinned repositories under `sandbox/` and on
+  `benchmarks/fixtures/`. The corpus loader and `prepare_benchmark_repository`
+  reject any other path, including symlinks that resolve outside those folders.
+- Do not add probes, replay evaluations, or corpora that index this repository's own
+  history or source. Measure on `sandbox/` repositories instead.
+- Tests index temporary directories under `tmp_path`, never the repository root.
+- If you want CseGraph context while developing, install a tagged release in a
+  separate virtual environment and point it at a different project.
+- Keep `.csegraph/` ignored. It is a disposable local index, not evidence.
+
+Correctness comes from the tests, `ruff`, `mypy`, and the sandbox benchmarks.
+
 ## Project Structure
 
 ```text
@@ -120,7 +142,7 @@ csegraph/
     mcp_install.py            # Coding-agent configuration installer
     status.py                 # Index health and freshness reporting
 csegraph-vscode/              # VS Code extension
-docs/                         # User and architecture documentation
+docs/                         # Architecture, benchmarks, and text standards
 tests/
   unit/                       # Focused unit tests
   integration/                # End-to-end and contract tests
@@ -170,11 +192,16 @@ in the Python package.
 
 Keep documentation focused and in its intended location:
 
-- `README.md`: public overview, installation, quick start, and public surface
-- `CONTRIBUTING.md`: contributor workflow
-- `docs/architecture.md`: internal architecture and data flow
-- `docs/benchmarks.md`: benchmark tiers and evidence-output workflow
+- `README.md`: overview, setup, commands, and links to detailed documentation
+- `docs/architecture.md`: indexing, refresh, response contracts, limits, and open work
+- `docs/benchmarks.md`: measured evidence and reproduction commands
+- `docs/standards/`: user-facing and internal text standards
+- `CONTRIBUTING.md`: contributor workflow, including the no-self-indexing rule
+- `AGENTS.md`: short rules for coding agents
 - `RELEASE.md`: release process
+
+Update the relevant existing document when behavior changes.
+Keep reports, repeated status updates, and superseded plans out of maintained docs.
 
 ## Reporting Issues
 
