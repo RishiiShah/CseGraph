@@ -317,7 +317,16 @@ class IgnoreFilter:
             target = f"{self._root_str}/{rel_path}"
             if not target.startswith(anchor):
                 return False
-            return fnmatch.fnmatch(target[len(anchor) :], rule.pattern)
+            relative = target[len(anchor) :]
+            if "**" in rule.pattern:
+                return fnmatch.fnmatch(relative, rule.pattern)
+            # gitignore: `*` and `?` never match `/`, so compare segment by segment.
+            pattern_parts = rule.pattern.split("/")
+            path_parts = relative.split("/")
+            return len(path_parts) >= len(pattern_parts) and all(
+                fnmatch.fnmatch(part, pattern)
+                for part, pattern in zip(path_parts, pattern_parts, strict=False)
+            )
         basename = rel_path.rsplit("/", 1)[-1]
         return fnmatch.fnmatch(basename, rule.pattern)
 
@@ -367,35 +376,21 @@ def _explicit_include_paths(root: Path) -> Set[str]:
 
 
 def _add_safe_include(root: Path, candidate: Path, included: Set[str]) -> None:
-    rel_path, reason = _safe_include_decision(root, candidate)
-    if rel_path is not None:
-        included.add(rel_path)
-
-
-def _safe_include_decision(root: Path, candidate: Path) -> tuple[Optional[str], str]:
     try:
         resolved = candidate.resolve()
         if not resolved.is_relative_to(root):
-            return None, "outside_repo"
+            return
         if candidate.is_symlink():
-            return None, "symlink"
+            return
         if not resolved.is_file():
-            return None, "not_file"
+            return
         if resolved.stat().st_size > _MAX_INCLUDED_FILE_BYTES:
-            return None, "too_large"
+            return
         rel_path = resolved.relative_to(root).as_posix()
     except (OSError, ValueError):
-        return None, "unreadable"
+        return
     if is_safe_explicit_include(rel_path):
-        return rel_path, "included"
-    return None, "sensitive_path"
-
-
-def _display_include_candidate(root: Path, candidate: Path) -> str:
-    try:
-        return candidate.resolve().relative_to(root).as_posix()
-    except (OSError, ValueError):
-        return candidate.as_posix()
+        included.add(rel_path)
 
 
 def is_safe_explicit_include(rel_path: str) -> bool:
@@ -437,19 +432,15 @@ def _git_tracked_paths(
     cmd = ["git", "ls-files", "-z"]
     if recurse_submodules:
         cmd.append("--recurse-submodules")
-    try:
-        result = subprocess.run(
-            cmd,
-            cwd=git_root,
-            check=False,
-            capture_output=True,
-            timeout=_GIT_TIMEOUT,
-            stdin=subprocess.DEVNULL,
-        )
-    except (FileNotFoundError, subprocess.TimeoutExpired, OSError):
-        return set()
-    if result.returncode != 0:
-        return set()
+    result = subprocess.run(
+        cmd,
+        cwd=git_root,
+        check=False,
+        capture_output=True,
+        timeout=_GIT_TIMEOUT,
+        stdin=subprocess.DEVNULL,
+    )
+    result.check_returncode()
     try:
         scan_prefix = scan_root.relative_to(git_root).as_posix()
     except ValueError:

@@ -203,13 +203,14 @@ def build_impact_context(
 
     # Running sums undercount slightly; drop the tail until the exact total fits.
     while response.slices and _response_tokens(response) > token_budget:
+        required = _response_tokens(response)
         dropped = response.slices.pop()
         missing.append(
             {
                 "kind": "source",
                 "path": dropped.path,
                 "lines": dropped.lines,
-                "required_budget": _response_tokens(response),
+                "required_budget": required,
             }
         )
 

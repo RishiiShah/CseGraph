@@ -82,3 +82,68 @@ def test_refresh_serialization_reports_source_that_cannot_fit():
     assert payload["context"]["slices"] == []
     assert payload["omitted"]["context.slices"] == 1
     assert len(result.context.slices) == 1
+
+
+@pytest.mark.parametrize("budget", [256, 512, 800])
+@pytest.mark.parametrize("removed_form", ["code", "outline", "reference"])
+def test_refresh_file_context_metadata_tracks_trimmed_entries(budget, removed_form):
+    files = []
+    references = []
+    if removed_form == "reference":
+        references = ["small.py changed 0", "large.py " + "reference " * budget]
+    else:
+        large_entry = {"path": "large.py", "form": removed_form}
+        if removed_form == "code":
+            large_entry["code"] = "source " * budget
+        else:
+            large_entry["outline"] = [
+                {
+                    "kind": "function",
+                    "name": "large",
+                    "lines": [1, 2],
+                    "signature": "source " * budget,
+                }
+            ]
+        files = [
+            {"path": "small.py", "form": "outline", "outline": []},
+            large_entry,
+        ]
+    file_context = {
+        "schema_version": "csegraph-context-v6",
+        "status": "ready",
+        "files": files,
+        "references": references,
+        "forms": {
+            "code": sum(item["form"] == "code" for item in files),
+            "outline": sum(item["form"] == "outline" for item in files),
+            "reference": len(references),
+        },
+        "tokens": count_payload_tokens({"files": files, "references": references}, "o200k_base"),
+    }
+    result = RefreshResult(
+        files_indexed=1,
+        symbols_indexed=1,
+        edges_indexed=0,
+        token_budget=budget,
+        file_context=file_context,
+    )
+    original = deepcopy(result)
+
+    payload = to_dict(result)
+
+    assert count_payload_tokens(payload, "o200k_base") <= budget
+    context = payload["file_context"]
+    assert context["status"] == "partial"
+    assert context["forms"] == {
+        "code": sum(item["form"] == "code" for item in context["files"]),
+        "outline": sum(item["form"] == "outline" for item in context["files"]),
+        "reference": len(context["references"]),
+    }
+    assert context["tokens"] == count_payload_tokens(
+        {"files": context["files"], "references": context["references"]}, "o200k_base"
+    )
+    for key in ("files", "references"):
+        assert len(context[key]) + payload["omitted"].get(f"file_context.{key}", 0) == len(
+            file_context[key]
+        )
+    assert result == original

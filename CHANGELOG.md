@@ -4,8 +4,22 @@ All notable changes to CseGraph are recorded here.
 
 ## Unreleased
 
+### Changed
+
+- Default `context` contract is now the file-level `csegraph-context-v6` with a
+  2000-token budget. Select `contract=symbol` (`--contract symbol`) for the legacy
+  `csegraph-context-v5` response and its 800-token default.
+- Index schema is now `csegraph-sqlite-v13` (adds `file_edges`). Existing indexes
+  report `index_required`; run `csegraph index` once. There is no migration.
+- Git repositories discover only files in the git index; an empty index discovers
+  nothing.
+- Benchmarks run only on `sandbox/` repositories and `benchmarks/fixtures/`.
+  The `benchmark` install extra, which was empty, is removed.
+
 ### Added
 
+- Added `file_context` to refresh results and file-level test links
+  (`named_test`, `mentions`).
 - Added bidirectional two-hop cascade expansion to impact and structural
   retrieval, including cascade distance in diagnostics.
 - Added pushed `context` slices and `impacted_files` to refresh results, so a

@@ -24,21 +24,12 @@ def iter_discoverable_rel_paths(
     root = root.resolve()
     if ignore is None:
         ignore = load_ignore_filter(root)
-    if ignore.vcs and ignore.index_paths:
+    if ignore.vcs:
         for rel in sorted(ignore.index_paths):
             if not ignore.is_ignored(rel):
                 yield rel
         return
     yield from _walk_rel_paths(root, ignore)
-
-
-def is_discoverable_rel_path(rel_path: str, ignore: IgnoreFilter) -> bool:
-    rel_path = rel_path.replace("\\", "/").strip("/")
-    if not rel_path:
-        return False
-    if ignore.vcs and ignore.index_paths and rel_path not in ignore.index_paths:
-        return False
-    return not ignore.is_ignored(rel_path)
 
 
 def _walk_rel_paths(root: Path, ignore: IgnoreFilter) -> Iterable[str]:

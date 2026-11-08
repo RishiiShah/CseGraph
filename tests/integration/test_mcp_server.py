@@ -136,3 +136,27 @@ def test_all_public_tool_handlers_dispatch_through_worker_threads(tmp_path: Path
     asyncio.run(exercise_handlers())
 
     assert calls == list(arguments_by_tool)
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        {"task": "t", "repo": "r", "contract": "File"},
+        {"task": "t", "repo": "r", "token_budget": 10},
+        {"task": "t", "repo": "r", "token_budget": "800"},
+        {"task": "t", "repo": "r", "token_budget": True},
+        {"task": "t", "repo": "r", "source_mode": "sometimes"},
+    ],
+)
+def test_mcp_rejects_invalid_argument_values(arguments):
+    with pytest.raises(ValueError):
+        _handle_tool("csegraph_context", arguments)
+
+
+def test_mcp_bound_repo_cannot_be_overridden(tmp_path):
+    with pytest.raises(ValueError, match="bound"):
+        _handle_tool(
+            "csegraph_graph",
+            {"node": "n", "repo": str(tmp_path / "other")},
+            bound_repo=str(tmp_path / "bound"),
+        )

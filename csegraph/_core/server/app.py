@@ -37,6 +37,34 @@ def _validate_tool_arguments(name: str, arguments: dict[str, Any]) -> None:
     missing = sorted(set(schema.get("required") or ()) - set(arguments))
     if missing:
         raise ValueError(f"Missing required arguments for {name}: {', '.join(missing)}")
+    for key, value in arguments.items():
+        _validate_value(name, key, value, schema["properties"][key])
+
+
+_JSON_TYPES: dict[str, type | tuple[type, ...]] = {
+    "string": str,
+    "integer": int,
+    "boolean": bool,
+    "array": list,
+    "object": dict,
+}
+
+
+def _validate_value(tool: str, key: str, value: Any, spec: dict[str, Any]) -> None:
+    expected = spec.get("type")
+    if expected in _JSON_TYPES:
+        ok = isinstance(value, _JSON_TYPES[expected])
+        if expected == "integer" and isinstance(value, bool):
+            ok = False
+        if not ok:
+            raise ValueError(f"{tool}.{key} must be of type {expected}")
+    if "enum" in spec and value not in spec["enum"]:
+        raise ValueError(f"{tool}.{key} must be one of: {', '.join(map(str, spec['enum']))}")
+    if expected == "integer":
+        if "minimum" in spec and value < spec["minimum"]:
+            raise ValueError(f"{tool}.{key} must be at least {spec['minimum']}")
+        if "maximum" in spec and value > spec["maximum"]:
+            raise ValueError(f"{tool}.{key} must be at most {spec['maximum']}")
 
 
 def _handle_tool(
@@ -49,8 +77,11 @@ def _handle_tool(
     del host_platform
     if name not in CORE_MCP_TOOL_NAMES:
         raise ValueError(f"Unknown tool: {name}")
-    if bound_repo and "repo" not in arguments:
-        arguments = {**arguments, "repo": bound_repo}
+    if bound_repo:
+        if "repo" not in arguments:
+            arguments = {**arguments, "repo": bound_repo}
+        elif Path(arguments["repo"]).resolve() != Path(bound_repo).resolve():
+            raise ValueError(f"This server is bound to {bound_repo}; repo cannot differ.")
     _validate_tool_arguments(name, arguments)
     return _dispatch_tool(name, arguments)
 

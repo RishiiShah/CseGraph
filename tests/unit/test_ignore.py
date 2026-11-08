@@ -1,5 +1,7 @@
 import subprocess
 
+import pytest
+
 from csegraph._core.ignore import IgnoreFilter, load_ignore_filter
 
 
@@ -15,6 +17,42 @@ def _git(repo, *args):
         capture_output=True,
         text=True,
     )
+
+
+def test_explicit_includes_keep_only_safe_files(tmp_path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / ".csegraphinclude").write_text("*\n")
+    (repo / "safe.py").write_text("pass\n")
+    (repo / ".env").write_text("secret")
+    (repo / "large.py").write_bytes(b"x" * (2 * 1024 * 1024 + 1))
+    (repo / "nested").mkdir()
+    (repo / "nested" / "valid.py").write_text("pass\n")
+
+    includes = load_ignore_filter(repo)
+
+    assert includes.is_explicitly_included("safe.py")
+    assert includes.is_explicitly_included("nested/valid.py")
+    assert not includes.is_explicitly_included(".env")
+    assert not includes.is_explicitly_included("large.py")
+
+
+def test_explicit_includes_reject_symlinks(tmp_path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / ".csegraphinclude").write_text("*.py\n")
+    (repo / "safe.py").write_text("pass\n")
+    (tmp_path / "outside.py").write_text("pass\n")
+    try:
+        (repo / "local_link.py").symlink_to(repo / "safe.py")
+        (repo / "outside_link.py").symlink_to(tmp_path / "outside.py")
+    except OSError:
+        pytest.skip("symlink creation is unavailable")
+
+    includes = load_ignore_filter(repo)
+    assert includes.is_explicitly_included("safe.py")
+    assert not includes.is_explicitly_included("local_link.py")
+    assert not includes.is_explicitly_included("outside_link.py")
 
 
 class TestBlankAndComments:
@@ -200,3 +238,9 @@ class TestGitAwareFilter:
 
         assert not f.should_descend("data")
         assert f.is_ignored("data/tracked.py")
+
+
+def test_anchored_star_does_not_cross_directories():
+    f = IgnoreFilter.from_lines(["tests/*.py"])
+    assert f.is_ignored("tests/a.py")
+    assert not f.is_ignored("tests/a/b.py")

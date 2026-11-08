@@ -100,6 +100,11 @@ def test_pack_files_covers_every_candidate_and_upgrades_by_role(tmp_path: Path):
     omitted = {item["path"] for item in tight["omitted"]}
     assert covered | omitted == {"b.py", "a.py", "c.py"}
     assert tight["status"] == "partial"
+    assert tight["forms"] == {
+        "code": sum(item["form"] == "code" for item in tight["files"]),
+        "outline": sum(item["form"] == "outline" for item in tight["files"]),
+        "reference": len(tight["references"]),
+    }
 
 
 def test_refresh_rebuilds_file_edges_after_import_removed(tmp_path: Path):

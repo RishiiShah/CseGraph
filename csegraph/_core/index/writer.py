@@ -6,7 +6,7 @@ import time
 from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, List, Sequence
+from typing import Dict, List, Optional, Sequence
 
 from csegraph._core.core.ids import file_node_id
 from csegraph._core.index.ingestion import _file_summary, _symbol_summary
@@ -330,7 +330,7 @@ def _insert_edges(
         for import_record in import_records:
             import_name = import_record.name
             target_file_id = parser.resolve_local_import(
-                import_name, module_to_file_id, current_module
+                import_name, module_to_file_id, _resolution_module(parsed.rel_path, current_module)
             )
             import_record.resolved_file_id = target_file_id
             import_rows.append(
@@ -532,3 +532,19 @@ def _insert_edges(
 
 
 __all__ = ["_WriteBatch", "_write_parsed_files"]
+
+
+def _resolution_module(rel_path: str, module: Optional[str]) -> Optional[str]:
+    """Module name used to resolve relative imports.
+
+    A package ``__init__.py`` (Python) or ``dir/index.*`` (JS/TS) is named after its
+    directory, but its relative imports start inside that directory. Appending the
+    file stem lets the resolvers drop it like any other module name.
+    """
+
+    if not module:
+        return module
+    stem = rel_path.rsplit("/", 1)[-1].rsplit(".", 1)[0]
+    if rel_path.endswith(".py"):
+        return f"{module}.{stem}" if stem == "__init__" else module
+    return f"{module}.{stem}" if stem == "index" and "/" in rel_path else module

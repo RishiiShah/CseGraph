@@ -21,7 +21,7 @@ from csegraph._core.retrieval.adaptive_constants import (
 from csegraph._core.retrieval.adaptive_discovery import _discover_candidates
 from csegraph._core.retrieval.adaptive_ranking import _target_confidence
 from csegraph._core.retrieval.file_graph import (
-    DEFAULT_MAX_REFERENCES,
+    FILE_CHAR_CEILING,
     FILE_CONTEXT_SCHEMA,
     file_impact,
     pack_files,
@@ -98,7 +98,9 @@ class FileContextService:
             # and list the alternatives so it can re-target.
             seed = ranked[0]
             file_id = _file_id_for(index, str(seed["id"]))
-            target_code = _target_body(repo_root, seed, budget)
+            target_code = (
+                _target_body(repo_root, seed, budget) if request.source_mode != "never" else None
+            )
             reserved = (
                 count_payload_tokens({"target": target_code}, DEFAULT_ENCODING)
                 if target_code
@@ -111,9 +113,8 @@ class FileContextService:
                 hits,
                 token_budget=max(0, budget - reserved),
                 index=index,
-                max_references=DEFAULT_MAX_REFERENCES,
+                include_code=request.source_mode != "never",
             )
-            packed["tokens"] += reserved
             status = packed["status"] if resolved else "ambiguous"
             return self._envelope(
                 request,
@@ -147,7 +148,7 @@ class FileContextService:
         next_action: Any = None,
     ) -> dict[str, Any]:
         body = packed or {}
-        return {
+        payload = {
             "schema_version": FILE_CONTEXT_SCHEMA,
             "status": status,
             "task": request.task,
@@ -164,6 +165,84 @@ class FileContextService:
             "next": next_action,
             "timings_ms": {"total": round((time.perf_counter() - started) * 1000.0, 2)},
         }
+        _fit_envelope(payload, budget)
+        return payload
+
+
+def _fit_envelope(payload: dict[str, Any], budget: int) -> None:
+    omitted_count = 0
+    metadata_omitted: list[str] = []
+    while True:
+        payload["forms"] = {
+            "code": sum(item["form"] == "code" for item in payload["files"]),
+            "outline": sum(item["form"] == "outline" for item in payload["files"]),
+            "reference": len(payload["references"]),
+        }
+        if omitted_count:
+            payload["omitted"] = [{"count": omitted_count, "reason": "token_budget"}]
+        if metadata_omitted:
+            payload["metadata_omitted"] = metadata_omitted
+        for _ in range(8):
+            tokens = count_payload_tokens(payload, DEFAULT_ENCODING)
+            if payload["tokens"] == tokens:
+                break
+            payload["tokens"] = tokens
+        if count_payload_tokens(payload, DEFAULT_ENCODING) <= budget:
+            return
+        if payload["omitted"] and not omitted_count:
+            omitted_count = len(payload["omitted"])
+        elif payload["candidates"]:
+            payload["candidates"] = []
+            metadata_omitted.append("candidates")
+        elif payload["warnings"]:
+            payload["warnings"] = []
+            metadata_omitted.append("warnings")
+        elif payload["task"] is not None:
+            payload["task"] = None
+            metadata_omitted.append("task")
+        elif payload["target"] is not None and payload["target"].get("code") is not None:
+            payload["target"]["code"] = None
+            metadata_omitted.append("target.code")
+        elif payload["references"]:
+            payload["references"].pop()
+            omitted_count += 1
+        elif payload["files"]:
+            payload["files"].pop()
+            omitted_count += 1
+        elif payload["target"] is not None:
+            payload["target"] = None
+            metadata_omitted.append("target")
+        elif payload["next"] is not None:
+            payload["next"] = None
+            metadata_omitted.append("next")
+        else:
+            status = payload["status"]
+            more = payload["more"]["count"]
+            payload.clear()
+            payload.update(
+                {
+                    "schema_version": FILE_CONTEXT_SCHEMA,
+                    "status": status,
+                    "token_budget": budget,
+                    "tokens": 0,
+                    "files": [],
+                    "references": [],
+                    "forms": {"code": 0, "outline": 0, "reference": 0},
+                    "more": {"count": more},
+                    "omitted": [{"count": omitted_count, "reason": "token_budget"}]
+                    if omitted_count
+                    else [],
+                    "metadata_omitted": ["other"],
+                }
+            )
+            for _ in range(8):
+                tokens = count_payload_tokens(payload, DEFAULT_ENCODING)
+                if payload["tokens"] == tokens:
+                    return
+                payload["tokens"] = tokens
+            return
+        if omitted_count and payload["status"] == "ready":
+            payload["status"] = "partial"
 
 
 def _target_body(repo_root: str, seed: dict[str, Any], budget: int) -> str | None:
@@ -173,7 +252,9 @@ def _target_body(repo_root: str, seed: dict[str, Any], budget: int) -> str | Non
     if lines is None:
         return None
     try:
-        code = read_source_lines(repo_root, str(seed["path"]), lines[0], lines[1])
+        code = read_source_lines(
+            repo_root, str(seed["path"]), lines[0], lines[1], max_chars=FILE_CHAR_CEILING
+        )
     except (OverflowError, ValueError):
         return None
     if not code:

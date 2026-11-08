@@ -42,7 +42,7 @@ def _estimate_tokens(text: str) -> int:
     return max(1, math.ceil(len(text) / _CHARS_PER_TOKEN))
 
 
-def validate_token_budget(value: int) -> int:
+def validate_token_budget(value: object) -> int:
     if isinstance(value, bool) or not isinstance(value, int):
         raise TypeError("token_budget must be an integer")
     if value < MIN_TOKEN_BUDGET or value > MAX_TOKEN_BUDGET:

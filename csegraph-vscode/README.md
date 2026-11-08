@@ -44,7 +44,7 @@ Open the command palette (`Ctrl+Shift+P`) and type "CseGraph":
 
 | Command | Description |
 |---------|-------------|
-| **Build Index** | Fresh v11 index |
+| **Build Index** | Fresh v13 index |
 | **Refresh Changed Files** | Incremental refresh |
 | **Show Status** | Node/edge counts, warnings, staleness |
 | **Get Context for Task** | Describe a task, get compact relevant context |

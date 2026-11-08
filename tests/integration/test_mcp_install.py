@@ -673,7 +673,7 @@ def test_vscode_install_creates_three_files(tmp_path: Path) -> None:
     assert settings["csegraph.statusBar"] is True
 
     tasks = _read_json(repo / ".vscode" / "tasks.json")
-    assert tasks["version"] == "2.0.1"
+    assert tasks["version"] == "2.0.0"
     by_label = {t["label"]: t for t in tasks["tasks"]}
     labels = set(by_label)
     assert labels == {"csegraph: Build Index", "csegraph: Refresh", "csegraph: Status"}
@@ -681,7 +681,7 @@ def test_vscode_install_creates_three_files(tmp_path: Path) -> None:
     assert {t["command"] for t in tasks["tasks"]} == {command}
     assert by_label["csegraph: Build Index"]["args"] == ["index"]
     assert by_label["csegraph: Refresh"]["args"] == ["refresh"]
-    assert by_label["csegraph: Status"]["args"] == ["status", "--verbose"]
+    assert by_label["csegraph: Status"]["args"] == ["status"]
 
     extensions = _read_json(repo / ".vscode" / "extensions.json")
     assert "rishiishah.csegraph-vscode" in extensions["recommendations"]

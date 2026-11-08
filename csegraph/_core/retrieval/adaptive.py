@@ -279,7 +279,8 @@ class ContextService:
                     elif not compress_target_source:
                         code = source
                     else:
-                        code = source.splitlines()[0] + ("\n" if source else "")
+                        first_line = source.splitlines()[:1]
+                        code = first_line[0] + "\n" if first_line else ""
                 candidate = ContextSlice(
                     id=str(row["id"]),
                     path=str(row["path"]),

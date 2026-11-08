@@ -17,7 +17,7 @@ def _parse_with_cache(file_iter, repo_root: Path, cache: ExtractionCache) -> Lis
     for parser, path in file_iter:
         try:
             results.append(_parse_one_cached(parser, path, repo_root, cache))
-        except ValueError:
+        except (ValueError, OSError):
             pass
     return results
 

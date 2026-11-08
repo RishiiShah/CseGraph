@@ -2,11 +2,14 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from csegraph._core.core.models import ContextRequest
 from csegraph._core.index.repository import ProjectIndex
 from csegraph._core.index.services import IndexService
 from csegraph._core.retrieval.file_context import FILE_CONTEXT_SCHEMA, FileContextService
 from csegraph._core.retrieval.file_graph import file_impact, pack_files
+from csegraph._core.retrieval.token_budget import DEFAULT_ENCODING, count_payload_tokens
 
 
 def _project(tmp_path: Path) -> tuple[Path, str]:
@@ -47,6 +50,16 @@ def test_unresolved_task_returns_needs_target_with_candidates(tmp_path: Path):
     assert payload["files"] == [] and payload["references"] == []
 
 
+def test_file_context_source_mode_never_excludes_code(tmp_path: Path):
+    repo, db = _project(tmp_path)
+    payload = FileContextService(db).retrieve(
+        ContextRequest(task="Edit helper", repo=str(repo), target="helper", source_mode="never")
+    )
+    assert payload["target"]["code"] is None
+    assert payload["files"]
+    assert all(item["form"] != "code" and "code" not in item for item in payload["files"])
+
+
 def test_reference_fanout_cap_reports_count_by_distance(tmp_path: Path):
     repo, db = _project(tmp_path)
     index = ProjectIndex(db)
@@ -60,6 +73,7 @@ def test_reference_fanout_cap_reports_count_by_distance(tmp_path: Path):
     assert packed["more"]["count"] == len(hits) - 1
     assert sum(packed["more"]["by_distance"].values()) == packed["more"]["count"]
     assert len(packed["files"]) + len(packed["references"]) == 1
+    assert packed["status"] == "partial"
 
 
 def test_ambiguous_target_packs_top_candidate_and_lists_alternatives(tmp_path: Path):
@@ -91,3 +105,90 @@ def test_refresh_attaches_file_context_for_changed_files(tmp_path: Path):
     }
     assert {"b.py", "a.py"} <= seen
     assert result.context is not None
+
+
+@pytest.mark.parametrize("budget", [256, 800])
+def test_file_context_budget_includes_envelope_and_omissions(tmp_path: Path, budget: int):
+    repo, db = _project(tmp_path)
+    payload = FileContextService(db).retrieve(
+        ContextRequest(
+            task="Edit helper " + "very long task " * 500,
+            repo=str(repo),
+            target="helper",
+            token_budget=budget,
+        )
+    )
+    assert count_payload_tokens(payload, DEFAULT_ENCODING) <= budget
+    assert payload["tokens"] == count_payload_tokens(payload, DEFAULT_ENCODING)
+    assert "task" in payload["metadata_omitted"]
+    assert payload["forms"] == {
+        "code": sum(item["form"] == "code" for item in payload["files"]),
+        "outline": sum(item["form"] == "outline" for item in payload["files"]),
+        "reference": len(payload["references"]),
+    }
+
+
+def test_file_context_compacts_many_omissions(tmp_path: Path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "base.py").write_text("def helper():\n    return 1\n")
+    for number in range(80):
+        (repo / f"dependent_{number:03d}.py").write_text("from base import helper\n")
+    db = str(repo / ".csegraph" / "index.db")
+    IndexService(db).index(repo)
+    payload = FileContextService(db).retrieve(
+        ContextRequest(task="Edit helper", repo=str(repo), target="helper", token_budget=256)
+    )
+    assert count_payload_tokens(payload, DEFAULT_ENCODING) <= 256
+    assert payload["tokens"] == count_payload_tokens(payload, DEFAULT_ENCODING)
+    assert payload["status"] == "partial"
+    returned = len(payload["files"]) + len(payload["references"])
+    omitted = sum(item.get("count", 1) for item in payload["omitted"])
+    assert returned + omitted + payload["more"]["count"] == 81
+
+
+def test_file_context_compacts_oversized_metadata_at_minimum_budget(tmp_path: Path):
+    request = ContextRequest(task="long task " * 2000, repo=str(tmp_path), token_budget=256)
+    payload = FileContextService(tmp_path / "index.db")._envelope(
+        request,
+        status="refresh_required",
+        budget=256,
+        started=0,
+        target={"id": "long target " * 2000, "code": "long code " * 2000},
+        candidates=[{"id": "candidate " * 2000}],
+        warnings=["warning " * 2000],
+        next_action={"tool": "refresh", "arguments": {"repo": "repo " * 2000}},
+        packed={"omitted": [{"path": "long path " * 1000} for _ in range(80)]},
+    )
+    assert count_payload_tokens(payload, DEFAULT_ENCODING) <= 256
+    assert payload["tokens"] == count_payload_tokens(payload, DEFAULT_ENCODING)
+    assert payload["omitted"][0]["count"] == 80
+    assert payload["metadata_omitted"]
+
+
+def test_file_context_preserves_recovery_when_task_is_oversized(tmp_path: Path):
+    request = ContextRequest(task="long task " * 2000, repo=str(tmp_path), token_budget=256)
+    payload = FileContextService(tmp_path / "index.db")._envelope(
+        request,
+        status="refresh_required",
+        budget=256,
+        started=0,
+        next_action={"tool": "csegraph_refresh"},
+    )
+    assert payload["next"] == {"tool": "csegraph_refresh"}
+    assert "task" in payload["metadata_omitted"]
+
+
+def test_file_context_keeps_target_identity_when_code_exceeds_budget(tmp_path: Path):
+    request = ContextRequest(task="edit", repo=str(tmp_path), token_budget=256)
+    payload = FileContextService(tmp_path / "index.db")._envelope(
+        request,
+        status="ready",
+        budget=256,
+        started=0,
+        target={"id": "helper", "path": "a.py", "code": "large code " * 2000},
+    )
+    assert payload["target"]["id"] == "helper"
+    assert payload["target"]["code"] is None
+    assert "target.code" in payload["metadata_omitted"]
+    assert count_payload_tokens(payload, DEFAULT_ENCODING) <= 256

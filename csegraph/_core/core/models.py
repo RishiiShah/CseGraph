@@ -58,10 +58,11 @@ class ContextRequest:
     target: Optional[str] = None
     task_kind: str = "auto"
     # None resolves per contract: 2000 for "file", 800 for "symbol".
+    # ContextService is the symbol (v5) engine; the CLI and MCP select "file" explicitly.
     token_budget: Optional[int] = None
     source_mode: str = "auto"
     diagnostic: bool = False
-    contract: str = "file"
+    contract: str = "symbol"
 
 
 @dataclass
