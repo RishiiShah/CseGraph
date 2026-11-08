@@ -65,7 +65,7 @@ def test_old_schema_is_never_migrated(tmp_path: Path):
     assert exc_info.value.to_payload()["next"]["tool"] == "csegraph_index"
 
 
-def test_index_replaces_old_database_with_valid_v12(tmp_path: Path):
+def test_index_replaces_old_database_with_valid_current_schema(tmp_path: Path):
     repo = _repo(tmp_path)
     db = repo / ".csegraph" / "index.db"
     db.parent.mkdir()

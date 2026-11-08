@@ -68,9 +68,8 @@ TOOLS: list[Tool] = [
     Tool(
         name="csegraph_context",
         description=(
-            "Primary retrieval. Default contract csegraph-context-v6: whole files under a "
-            "token budget, reference lines for the rest, and a count for any fan-out "
-            "beyond the cap. Pass contract=symbol for the legacy csegraph-context-v5."
+            "Primary retrieval. File contract v6 returns code, outlines, and references "
+            "within a token budget. Use contract=symbol for legacy v5."
         ),
         inputSchema={
             "type": "object",
@@ -108,7 +107,7 @@ TOOLS: list[Tool] = [
                 "diagnostic": {
                     "type": "boolean",
                     "default": False,
-                    "description": "Include retrieval diagnostics within the token budget.",
+                    "description": "Include diagnostics for the symbol contract within the token budget.",
                 },
             },
             "required": ["task", "repo"],

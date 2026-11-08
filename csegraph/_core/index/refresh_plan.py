@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Dict, Iterable, List, Optional, Sequence
 
 from csegraph._core.index.repository import ProjectIndex
@@ -147,3 +148,34 @@ def _find_dependent_files(
     dep_paths = [str(row["path"]) for row in rows]
     cap_hit = len(rows) > limit
     return dep_paths[:limit], cap_hit
+
+
+def _unresolved_import_dependents(
+    index: ProjectIndex,
+    module_names: Iterable[Optional[str]],
+    already_processed: set[str],
+) -> List[str]:
+    """Files whose unresolved imports could now point at the given modules.
+
+    A new module has no edges yet, so edge-based dependent search cannot find the
+    files that import it. Match on the import text instead; over-matching only costs
+    a re-parse.
+    """
+
+    modules = {name for name in module_names if name}
+    paths: set[str] = set()
+    for module in modules:
+        last = module.rsplit(".", 1)[-1]
+        for row in index.conn.execute(
+            """
+            SELECT files.path AS path, imports.import_name AS name
+            FROM imports JOIN files ON files.id = imports.file_id
+            WHERE imports.resolved_file_id IS NULL
+              AND (imports.import_name = ? OR imports.import_name LIKE ?)
+            """,
+            (module, f"%{last}"),
+        ):
+            name = re.sub(r"^[./]+", "", str(row["name"])).replace("/", ".")
+            if name and (name == module or module.endswith(f".{name}")):
+                paths.add(str(row["path"]))
+    return sorted(paths - already_processed)

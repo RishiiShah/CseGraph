@@ -47,7 +47,7 @@ class ImpactBatch:
         self._index = index
         self._root_dir: str | None = None
         self._name_cache: dict[tuple[str, str], list[str]] = {}
-        self._dispatch_cache: dict[str, list[tuple[str, str, str]] | None] = {}
+        self._dispatch_cache: dict[str, list[tuple[str, str, str]]] = {}
         self._symbol_exists: dict[str, bool] = {}
         self._names: _NameIndex | None = None
 
@@ -377,8 +377,8 @@ class _NameIndex:
         ):
             key = (str(row["file_id"]), _ascii_lower(str(row["local_name"])))
             self._bindings.setdefault(key, []).append(dict(row))
-        for rows in self._bindings.values():
-            rows.sort(key=lambda item: (int(item["start_line"]), str(item["local_name"])))
+        for bindings in self._bindings.values():
+            bindings.sort(key=lambda item: (int(item["start_line"]), str(item["local_name"])))
         self._loaded = True
 
     def _local_ids(self, file_id: str, name: str) -> list[str]:

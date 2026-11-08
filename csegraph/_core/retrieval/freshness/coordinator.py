@@ -3,6 +3,7 @@ from __future__ import annotations
 import concurrent.futures
 import json
 import sqlite3
+import subprocess
 import threading
 import time
 import uuid
@@ -175,7 +176,19 @@ class FreshnessCoordinator:
                 )
             repo_path = indexed_repo
             revision = index.index_revision()
-            changed_paths = _detect_changed_paths(index, repo_path, metadata)
+            try:
+                changed_paths = _detect_changed_paths(index, repo_path, metadata)
+            except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError) as exc:
+                return FreshnessResult(
+                    state="refresh_failed",
+                    revision=revision,
+                    status="refresh_required",
+                    warnings=[f"Could not list repository files: {exc}"],
+                    next={
+                        "tool": "csegraph_refresh",
+                        "reason": "Retry after git is available; the index was not changed.",
+                    },
+                )
             if not changed_paths:
                 current_branch, current_commit = _git_head_state(repo_path)
                 if metadata.get("built_commit", "") != (current_commit or "") or metadata.get(

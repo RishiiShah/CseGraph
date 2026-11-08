@@ -95,8 +95,14 @@ def render_file_context_markdown(payload: dict[str, Any]) -> str:
     omitted = payload.get("omitted") or []
     if omitted:
         lines.extend(["## Omitted", ""])
-        lines.extend(f"- `{item.get('path', '')}`: {item.get('reason', '')}" for item in omitted)
+        for item in omitted:
+            if "count" in item:
+                lines.append(f"- {item['count']} files: {item.get('reason', '')}")
+            else:
+                lines.append(f"- `{item.get('path', '')}`: {item.get('reason', '')}")
         lines.append("")
+    if payload.get("metadata_omitted"):
+        lines.extend([f"Metadata omitted: {', '.join(payload['metadata_omitted'])}", ""])
     return "\n".join(lines).rstrip() + "\n"
 
 

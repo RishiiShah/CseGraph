@@ -471,16 +471,6 @@ class ProjectIndex:
         self._commit()
         return symbol_ids
 
-    def cleanup_orphan_edges(self) -> None:
-        self.conn.execute(
-            """
-            DELETE FROM edges
-             WHERE source NOT IN (SELECT id FROM entities)
-                OR target NOT IN (SELECT id FROM entities)
-            """
-        )
-        self._commit()
-
     def cleanup_removed_symbol_edges(self, symbol_ids: Sequence[str]) -> None:
         unique = sorted(set(symbol_ids))
         for offset in range(0, len(unique), 400):

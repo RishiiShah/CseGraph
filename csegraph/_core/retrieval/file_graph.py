@@ -116,7 +116,7 @@ def file_impact(
                     via=str(row["node"]),
                 )
                 next_frontier.append(other)
-        frontier = list(dict.fromkeys(next_frontier))
+        frontier = next_frontier
 
     return sorted(
         seen.values(),
@@ -166,6 +166,7 @@ def pack_files(
     token_budget: int,
     index: ProjectIndex | None = None,
     max_references: int = DEFAULT_MAX_REFERENCES,
+    include_code: bool = True,
 ) -> dict[str, Any]:
     """Coverage first, then depth.
 
@@ -212,7 +213,7 @@ def pack_files(
 
     code_cache: dict[str, str | None] = {}
     for index_, hit in enumerate(hits):
-        if forms[index_] is None or hit.distance != 0:
+        if not include_code or forms[index_] is None or hit.distance != 0:
             continue
         if hit.path not in code_cache:
             try:
@@ -236,16 +237,21 @@ def pack_files(
         {"files": files, "references": references}, DEFAULT_ENCODING
     ) > token_budget:
         if references:
-            dropped_path = references.pop().split(" ", 1)[0]
+            index_ = next(i for i in range(len(forms) - 1, -1, -1) if forms[i] == "reference")
+            references.pop()
         else:
-            dropped_path = files.pop()["path"]
-        omitted.append({"path": dropped_path, "reason": "token_budget"})
+            index_ = next(
+                i for i in range(len(forms) - 1, -1, -1) if forms[i] in ("code", "outline")
+            )
+            files.pop()
+        forms[index_] = None
+        omitted.append({"path": hits[index_].path, "reason": "token_budget"})
 
     by_distance: dict[str, int] = {}
     for hit in overflow:
         by_distance[str(hit.distance)] = by_distance.get(str(hit.distance), 0) + 1
     return {
-        "status": "ready" if not omitted else "partial",
+        "status": "ready" if not omitted and not overflow else "partial",
         "token_budget": token_budget,
         "tokens": count_payload_tokens(
             {"files": files, "references": references}, DEFAULT_ENCODING

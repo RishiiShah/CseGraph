@@ -399,6 +399,7 @@ def _read_symbol_source(repo_root: str, row: dict[str, Any]) -> str | None:
 
 
 def _response_within_limits(response: ContextResponse, request: ContextRequest) -> bool:
+    assert request.token_budget is not None
     return _content_response_tokens(response) <= request.token_budget
 
 
@@ -433,6 +434,7 @@ def _finalize_response(
     request: ContextRequest,
     started: float,
 ) -> None:
+    assert request.token_budget is not None
     if response.diagnostics is not None:
         usage = response.diagnostics.get("usage")
         if isinstance(usage, dict):
@@ -452,6 +454,9 @@ def _finalize_response(
             continue
         if response.warnings:
             response.warnings.pop()
+            continue
+        if response.candidates:
+            response.candidates.pop()
             continue
         if len(response.slices) > 1:
             response.slices.pop()

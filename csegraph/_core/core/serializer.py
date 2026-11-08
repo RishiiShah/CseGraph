@@ -213,14 +213,25 @@ def _fit_refresh_payload(payload: Dict[str, Any], budget: int) -> None:
                 dropped["references"] += 1
             else:
                 break
-        if any(dropped.values()):
             file_context["status"] = "partial"
             for key, count in dropped.items():
                 if count:
                     omitted[f"file_context.{key}"] = count
+            files = file_context.get("files", [])
+            references = file_context.get("references", [])
+            file_context["forms"] = {
+                "code": sum(item["form"] == "code" for item in files),
+                "outline": sum(item["form"] == "outline" for item in files),
+                "reference": len(references),
+            }
+            file_context["tokens"] = count_payload_tokens(
+                {"files": files, "references": references}, DEFAULT_ENCODING
+            )
         if not fits():
             # Envelope alone does not fit: drop the advisory block entirely.
             payload.pop("file_context", None)
+            omitted.pop("file_context.files", None)
+            omitted.pop("file_context.references", None)
             omitted["file_context"] = 1
     context = payload.get("context")
     if isinstance(context, dict) and not fits():

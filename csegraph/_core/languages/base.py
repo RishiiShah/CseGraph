@@ -8,7 +8,7 @@ from pathlib import Path, PurePosixPath
 from typing import Dict, FrozenSet, List, Optional, Protocol, runtime_checkable
 
 from csegraph._core.languages.types import ParsedFile
-from csegraph._core.text.tokens import _default_text_tokenize
+from csegraph._core.text.tokens import code_tokenize
 
 EXCLUDED_DIRS: FrozenSet[str] = frozenset(
     {
@@ -118,7 +118,7 @@ class DefaultTokenizer:
     """Single tokenizer for all languages — delegates to the shared text kernel."""
 
     def tokenize(self, text: str) -> List[str]:
-        return _default_text_tokenize(text)
+        return code_tokenize(text)
 
 
 @runtime_checkable

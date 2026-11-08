@@ -26,8 +26,3 @@ def assert_repo_local_path(path: str | Path, repo_root: str | Path, name: str) -
         f"{name} path '{path}' must be within repository root '{resolved_repo}' "
         f"or repo-local scratch root '{scratch_root}'."
     )
-
-
-def assert_safe_db_path(path: str | Path, repo_root: str | Path, name: str = "Database") -> Path:
-    """Typed wrapper for repo-local DB path validation."""
-    return assert_repo_local_path(path, repo_root, name)

@@ -119,9 +119,14 @@ def _extract_import_records(
     _collect_import_nodes(root, candidates)
     used: set[tuple[str, int, int]] = set()
     records: List[ParsedImport] = []
+    taken: set[tuple[int, int]] = set()
     for name in import_names:
-        node = _match_import_node(name, candidates, lines)
+        # Prefer a statement no earlier name claimed, so repeated imports of one module
+        # (`from m import a` / `from m import b`) keep distinct records.
+        unclaimed = [c for c in candidates if (c.start_byte, c.end_byte) not in taken]
+        node = _match_import_node(name, unclaimed, lines)
         if node is not None:
+            taken.add((node.start_byte, node.end_byte))
             start_line = node.start_point[0] + 1
             end_line = node.end_point[0] + 1
             source = _source_of(node, lines)

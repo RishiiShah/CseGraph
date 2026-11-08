@@ -203,7 +203,7 @@ def _replace_toml_table(existing: str, name: str, replacement: str) -> str:
     for index, line in enumerate(lines):
         stripped = line.strip()
         if start is None:
-            if stripped == header:
+            if stripped.split("#", 1)[0].strip() == header:
                 start = index
             continue
         if stripped.startswith("[") and stripped.endswith("]"):
@@ -240,7 +240,7 @@ def _vscode_tasks(command: str) -> list[dict[str, Any]]:
             "label": "csegraph: Status",
             "type": "process",
             "command": command,
-            "args": ["status", "--verbose"],
+            "args": ["status"],
             "problemMatcher": [],
         },
     ]
@@ -431,7 +431,7 @@ class McpInstallService:
         tasks_action = "updated" if tasks_path.exists() else "created"
         if not dry_run:
             tasks_data = _read_json_object(tasks_path)
-            tasks_data.setdefault("version", "2.0.1")
+            tasks_data.setdefault("version", "2.0.0")
             tasks_list = tasks_data.setdefault("tasks", [])
             existing_labels = {t.get("label") for t in tasks_list if isinstance(t, dict)}
             for task in _vscode_tasks(self._server_entry(vscode_style=False)["command"]):
@@ -622,7 +622,12 @@ def _read_json_object(path: Path) -> dict[str, Any]:
     text = path.read_text(encoding="utf-8").strip()
     if not text:
         return {}
-    data = json.loads(text)
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise ValueError(
+            f"Cannot parse {path}: {exc}. Remove comments and trailing commas, then retry."
+        ) from exc
     if not isinstance(data, dict):
         raise ValueError(f"MCP config must be a JSON object: {path}")
     return data

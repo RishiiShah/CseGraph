@@ -27,6 +27,7 @@ from csegraph._core.index.refresh_plan import (
     _indexed_untracked_from_metadata,
     _read_refresh_impact,
     _stored_file_hashes,
+    _unresolved_import_dependents,
 )
 from csegraph._core.index.repository import ProjectIndex
 from csegraph._core.languages.registry import UnsupportedLanguageError, registry
@@ -189,7 +190,7 @@ class RefreshService:
                 candidates: Dict[Path, str] = {}
                 for p in changed_paths:
                     try:
-                        resolved_p = Path(p).resolve()
+                        resolved_p = (repo_root / p).resolve()
                         if resolved_p.is_relative_to(repo_root):
                             candidates[resolved_p] = resolved_p.relative_to(repo_root).as_posix()
                     except Exception:
@@ -264,7 +265,7 @@ class RefreshService:
                         if stored.get(rel_path) != parsed.sha256:
                             changed.append(rel_path)
                             parsed_changed.append(parsed)
-                    except ValueError:
+                    except (ValueError, OSError):
                         pass
             timings_ms["parse_changed"] = _elapsed_ms(start)
 
@@ -329,6 +330,20 @@ class RefreshService:
                 dependents_limit,
                 max(1, int(dependent_depth)),
             )
+            if dependents_limit > 0:
+                module_names = []
+                for parsed in parsed_changed:
+                    try:
+                        language = registry.for_extension(Path(parsed.rel_path).suffix)
+                    except UnsupportedLanguageError:
+                        continue
+                    module_names.append(language.module_name_from_relpath(parsed.rel_path))
+                extra = _unresolved_import_dependents(
+                    index, module_names, set(changed) | set(deleted) | set(dep_files)
+                )
+                room = dependents_limit - len(dep_files)
+                dependents_cap_hit = dependents_cap_hit or len(extra) > max(room, 0)
+                dep_files = [*dep_files, *extra[: max(room, 0)]]
 
             dep_parsed: List[ParsedFile] = []
             if dep_files:

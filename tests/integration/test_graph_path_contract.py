@@ -59,6 +59,7 @@ def test_graph_queries_canonical_v12_entities(tmp_path: Path) -> None:
             "relation": "imports",
         }
     ]
+    assert payload["nodes"]
     assert all("line_range" not in node for node in payload["nodes"])
     assert {
         "command",
