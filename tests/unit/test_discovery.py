@@ -292,3 +292,28 @@ def test_git_takes_precedence_over_svn_marker(tmp_path):
     assert ignore.git_repo
     assert ignore.vcs == "git"
     assert not ignore.svn_repo
+
+
+def test_index_warns_when_only_untracked_sources_exist(tmp_path):
+    _git(tmp_path, "init")
+    (tmp_path / "local.py").write_text("x = 1\n", encoding="utf-8")
+    (tmp_path / "notes.txt").write_text("hi\n", encoding="utf-8")
+
+    result = IndexService(tmp_path / ".csegraph" / "index.db").index(tmp_path)
+
+    assert result.files_indexed == 0
+    assert len(result.warnings) == 1
+    assert "1 untracked source files" in result.warnings[0]
+    assert "local.py" in result.warnings[0]
+
+
+def test_index_does_not_warn_when_tracked_files_exist(tmp_path):
+    _git(tmp_path, "init")
+    (tmp_path / "tracked.py").write_text("x = 1\n", encoding="utf-8")
+    _git(tmp_path, "add", "tracked.py")
+    (tmp_path / "local.py").write_text("y = 2\n", encoding="utf-8")
+
+    result = IndexService(tmp_path / ".csegraph" / "index.db").index(tmp_path)
+
+    assert result.files_indexed == 1
+    assert result.warnings == []

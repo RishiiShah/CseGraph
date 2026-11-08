@@ -86,6 +86,7 @@ class IndexService:
             else None
         )
         symbol_count = sum(len(parsed.symbols) for parsed in parsed_files)
+        warnings = _untracked_only_warnings(parsed_files, untracked)
 
         target_path = Path(self.db_path)
         target_path.parent.mkdir(parents=True, exist_ok=True)
@@ -140,6 +141,7 @@ class IndexService:
                 cache_misses=cache.misses,
                 changed_files=[parsed.rel_path for parsed in parsed_files],
                 parse_errors=parse_errors,
+                warnings=warnings,
                 timings_ms=timings_ms,
             )
         finally:
@@ -347,16 +349,24 @@ class RefreshService:
 
             dep_parsed: List[ParsedFile] = []
             if dep_files:
+                # A dependent removed from disk but absent from ``changed_paths``
+                # would otherwise keep stale rows that retrieval still serves.
+                missing_deps = [rel for rel in dep_files if not (repo_root / rel).is_file()]
+                if missing_deps:
+                    deleted = sorted({*deleted, *missing_deps})
+                    dep_files = [rel for rel in dep_files if rel not in set(missing_deps)]
+                    if candidate_indexed_untracked is not None:
+                        candidate_indexed_untracked = [
+                            rel for rel in candidate_indexed_untracked if rel not in deleted
+                        ]
                 with cache.batch_writes():
                     for rel_path in dep_files:
                         full = repo_root / rel_path
-                        if not full.exists():
-                            continue
                         try:
                             parser = registry.for_extension(full.suffix)
                             parsed = _parse_one_cached(parser, full, repo_root, cache)
                             dep_parsed.append(parsed)
-                        except (UnsupportedLanguageError, ValueError):
+                        except (UnsupportedLanguageError, ValueError, OSError):
                             continue
             timings_ms["dependent_expansion"] = _elapsed_ms(start)
             impacted_files = sorted({*changed, *deleted, *dep_files})
@@ -475,6 +485,29 @@ class RefreshService:
         finally:
             index.close()
             cache.close()
+
+
+def _untracked_only_warnings(
+    parsed_files: Sequence[ParsedFile], untracked: Optional[set[str]]
+) -> List[str]:
+    """Explain an empty Git index instead of silently indexing nothing."""
+    if parsed_files or not untracked:
+        return []
+    supported = sorted(path for path in untracked if _has_parser(path))
+    if not supported:
+        return []
+    return [
+        f"No tracked source files; skipped {len(supported)} untracked source files "
+        f"(e.g. {supported[0]}). Run `git add` or list them in .csegraphinclude."
+    ]
+
+
+def _has_parser(rel_path: str) -> bool:
+    try:
+        registry.for_extension(Path(rel_path).suffix)
+    except UnsupportedLanguageError:
+        return False
+    return True
 
 
 def _cascade_dependent_files(

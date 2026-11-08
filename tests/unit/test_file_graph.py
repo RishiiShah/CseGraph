@@ -168,3 +168,41 @@ def test_test_text_mentioning_module_links_it_without_name_or_import(tmp_path: P
     assert test_hit.role == "dependent"
     assert "mentions" in test_hit.relations
     assert mention is not None and mention[0] == 2
+
+
+def _named_test_edges(tmp_path: Path, files: dict[str, str]) -> set[tuple[str, str]]:
+    repo = tmp_path / "repo"
+    for rel, text in files.items():
+        (repo / rel).parent.mkdir(parents=True, exist_ok=True)
+        (repo / rel).write_text(text)
+    db = str(repo / ".csegraph" / "index.db")
+    IndexService(db).index(repo)
+    index = ProjectIndex(db)
+    try:
+        return {(s, t) for s, t, relation in _edges(index) if relation == "named_test"}
+    finally:
+        index.close()
+
+
+def test_named_test_prefers_module_in_matching_directory(tmp_path: Path):
+    edges = _named_test_edges(
+        tmp_path,
+        {
+            "alpha/utils.py": "A = 1\n",
+            "beta/utils.py": "B = 1\n",
+            "tests/alpha/test_utils.py": "def test_a():\n    pass\n",
+        },
+    )
+    assert edges == {("tests/alpha/test_utils.py", "alpha/utils.py")}
+
+
+def test_named_test_skips_ambiguous_basename(tmp_path: Path):
+    edges = _named_test_edges(
+        tmp_path,
+        {
+            "alpha/utils.py": "A = 1\n",
+            "beta/utils.py": "B = 1\n",
+            "tests/test_utils.py": "def test_a():\n    pass\n",
+        },
+    )
+    assert edges == set()

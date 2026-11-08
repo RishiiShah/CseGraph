@@ -12,7 +12,11 @@ All notable changes to CseGraph are recorded here.
 - Index schema is now `csegraph-sqlite-v13` (adds `file_edges`). Existing indexes
   report `index_required`; run `csegraph index` once. There is no migration.
 - Git repositories discover only files in the git index; an empty index discovers
-  nothing.
+  nothing, and `index` warns when untracked source files were skipped.
+- `csegraph install` no longer adds files Git already tracks (such as a shared
+  `CLAUDE.md`) to `.gitignore`; `--no-gitignore` skips the `.gitignore` update.
+- `named_test` links pick the module whose directory matches the test's and skip
+  ambiguous basenames instead of linking every same-named file.
 - Benchmarks run only on `sandbox/` repositories and `benchmarks/fixtures/`.
   The `benchmark` install extra, which was empty, is removed.
 
@@ -33,6 +37,8 @@ All notable changes to CseGraph are recorded here.
 
 ### Fixed
 
+- Refresh removes rows for a dependent deleted from disk but not listed in the
+  changed paths, and tolerates unreadable dependents.
 - Preserve pushed context for deletions, mixed changes, and concurrent refresh
   reuse, including a revision published just before lease acquisition.
 - Preserve dependent context when symbols are removed or renamed inside a

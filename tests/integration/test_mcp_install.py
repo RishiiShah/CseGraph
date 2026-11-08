@@ -543,6 +543,23 @@ def test_install_can_skip_gitignore(tmp_path: Path) -> None:
     assert "gitignore" not in {target.platform for target in result.installed}
 
 
+def test_install_does_not_gitignore_files_the_team_tracks(tmp_path: Path) -> None:
+    import subprocess
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    subprocess.run(["git", "init"], cwd=repo, check=True, capture_output=True)
+    (repo / "AGENTS.md").write_text("# Team rules\n", encoding="utf-8")
+    subprocess.run(["git", "add", "AGENTS.md"], cwd=repo, check=True, capture_output=True)
+
+    McpInstallService(repo).install(platform="codex", dry_run=False)
+
+    gitignore = (repo / ".gitignore").read_text(encoding="utf-8").splitlines()
+    assert "AGENTS.md" not in gitignore
+    assert "CODEX.md" in gitignore
+    assert ".csegraph/" in gitignore
+
+
 # --- Instruction files ---
 
 

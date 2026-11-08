@@ -12,6 +12,7 @@ from csegraph._core.core.models import McpInstallResult, McpInstallTarget
 from csegraph._core.core.serializer import to_dict
 from csegraph._core.mcp_resolve import build_mcp_server_entry
 from csegraph._core.mcp_verify import verify_mcp_entry
+from csegraph._core.repo_state import git_tracked_paths
 
 Platform = Literal[
     "auto",
@@ -557,10 +558,13 @@ class McpInstallService:
     ) -> None:
         path = self.repo / ".gitignore"
         existing = path.read_text(encoding="utf-8") if path.exists() else ""
+        entries = _gitignore_entries(platform, instructions=instructions, hooks=hooks)
+        # Never ignore a file the team already shares (e.g. a committed CLAUDE.md).
+        tracked = git_tracked_paths(str(self.repo), entries) or set()
         missing = [
             entry
-            for entry in _gitignore_entries(platform, instructions=instructions, hooks=hooks)
-            if not _gitignore_covers(entry, existing)
+            for entry in entries
+            if entry not in tracked and not _gitignore_covers(entry, existing)
         ]
 
         if not missing:
