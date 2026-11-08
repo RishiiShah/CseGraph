@@ -425,7 +425,7 @@ def test_benchmark_task_preserves_agent_budget_and_visible_context():
             "tasks": [
                 {
                     "id": "budgeted",
-                    "repo": "fixture",
+                    "repo": "sandbox/fixture",
                     "commit": "a" * 40,
                     "category": "definition",
                     "task": "Explain greet",
@@ -438,7 +438,7 @@ def test_benchmark_task_preserves_agent_budget_and_visible_context():
                 }
             ],
         }
-        | {"repositories": {"fixture": {"url": "fixture://local", "commit": "a" * 40}}}
+        | {"repositories": {"sandbox/fixture": {"url": "fixture://local", "commit": "a" * 40}}}
     )
 
     task = corpus.tasks[0]
@@ -707,6 +707,11 @@ def test_benchmark_repository_copy_scrubs_runtime_artifacts(tmp_path: Path):
     (source / "build").mkdir()
     (source / "build" / "artifact.txt").write_text("artifact", encoding="utf-8")
     (source / ".DS_Store").write_bytes(b"finder")
+    (source / "nested").mkdir()
+    (source / "nested" / "module.pyc").write_bytes(b"pyc")
+    (source / "nested" / "module.pyo").write_bytes(b"pyo")
+    (source / "nested" / "keep.py").write_text("pass\n")
+    (source / "nested" / "keep.PYC").write_bytes(b"keep")
 
     hygiene = copy_benchmark_repository(source, tmp_path / "copy")
 
@@ -718,6 +723,10 @@ def test_benchmark_repository_copy_scrubs_runtime_artifacts(tmp_path: Path):
     assert not (copied / ".pytest_cache").exists()
     assert not (copied / "build").exists()
     assert not (copied / ".DS_Store").exists()
+    assert not (copied / "nested" / "module.pyc").exists()
+    assert not (copied / "nested" / "module.pyo").exists()
+    assert (copied / "nested" / "keep.py").is_file()
+    assert (copied / "nested" / "keep.PYC").is_file()
     assert hygiene["clean"] is True
     assert ".csegraph" in hygiene["ignored_names"]
 
@@ -737,6 +746,11 @@ def test_fixture_revision_ignores_same_runtime_artifacts_as_copy(tmp_path: Path)
     (repo / ".pytest_cache").mkdir()
     (repo / ".pytest_cache" / "README.md").write_text("cache", encoding="utf-8")
     (repo / ".DS_Store").write_bytes(b"finder")
+    (repo / "module.pyc").write_bytes(b"pyc")
+    (repo / "module.pyo").write_bytes(b"pyo")
+    (repo / "nested").mkdir()
+    (repo / "nested" / "module.pyc").write_bytes(b"pyc")
+    (repo / "nested" / "module.pyo").write_bytes(b"pyo")
 
     assert _fixture_revision(repo) == before
 
@@ -819,8 +833,8 @@ def test_release_corpus_quality_fails_on_serious_retrieval_gaps(tmp_path: Path):
 
 
 def test_runner_reports_index_diagnostics_and_adaptive_usage(tmp_path: Path):
-    repo = tmp_path / "fixture"
-    repo.mkdir()
+    repo = tmp_path / "sandbox" / "fixture"
+    repo.mkdir(parents=True)
     (repo / "app.py").write_text(
         "def greet(name: str) -> str:\n    return f'hello {name}'\n",
         encoding="utf-8",
@@ -835,7 +849,7 @@ def test_runner_reports_index_diagnostics_and_adaptive_usage(tmp_path: Path):
                 "tier": "pr",
                 "status": "ready",
                 "repositories": {
-                    "fixture": {
+                    "sandbox/fixture": {
                         "url": "fixture://local",
                         "commit": commit,
                     }
@@ -843,7 +857,7 @@ def test_runner_reports_index_diagnostics_and_adaptive_usage(tmp_path: Path):
                 "tasks": [
                     {
                         "id": "greet",
-                        "repo": "fixture",
+                        "repo": "sandbox/fixture",
                         "commit": commit,
                         "category": "definition",
                         "task": "Explain greet",
@@ -885,7 +899,7 @@ def test_runner_reports_index_diagnostics_and_adaptive_usage(tmp_path: Path):
     )
 
     report = json.loads(output.read_text(encoding="utf-8"))
-    repository = report["repositories"]["fixture"]
+    repository = report["repositories"]["sandbox/fixture"]
     task = report["tasks"][0]
     assert REPORT_SCHEMA_VERSION == "csegraph-adaptive-retrieval-report-v5"
     assert repository["workspace_hygiene"]["clean"] is True
@@ -898,8 +912,8 @@ def test_runner_reports_index_diagnostics_and_adaptive_usage(tmp_path: Path):
     assert report["corpus"]["quality"]["warnings"]
     assert "quality_gates" in report["summary"]
     assert report["configuration"]["samples"] == 2
-    assert report["summary"]["by_repo"]["fixture"]["task_count"] == 1
-    assert report["summary"]["by_repo"]["fixture"]["adaptive_sample_count"] == 2
+    assert report["summary"]["by_repo"]["sandbox/fixture"]["task_count"] == 1
+    assert report["summary"]["by_repo"]["sandbox/fixture"]["adaptive_sample_count"] == 2
     assert task["selected_mode"] == "warm"
     assert task["adaptive"]["sample_count"] == 2
     assert task["adaptive"]["cache"] == "disabled"
@@ -991,7 +1005,21 @@ def test_local_sandbox_broad_corpus_covers_all_local_sandboxes(
     assert quality["passed"] is True
 
 
-@pytest.mark.parametrize("repo_path", ["", ".", "./", "csegraph", "./csegraph", "csegraph/src"])
+@pytest.mark.parametrize(
+    "repo_path",
+    [
+        "",
+        ".",
+        "./",
+        "csegraph",
+        "./csegraph",
+        "csegraph/src",
+        "tools",
+        "sandbox",
+        "benchmarks/fixtures",
+        "sandbox/../tools",
+    ],
+)
 def test_adaptive_corpus_loader_rejects_csegraph_self_repository(
     tmp_path: Path,
     repo_path: str,
@@ -1050,7 +1078,7 @@ def test_corpus_loader_rejects_duplicate_task_ids(tmp_path: Path):
         "tier": "pr",
         "status": "ready",
         "repositories": {
-            "repo": {
+            "sandbox/repo": {
                 "url": "https://example.invalid/repo.git",
                 "commit": "a" * 40,
             }
@@ -1058,14 +1086,14 @@ def test_corpus_loader_rejects_duplicate_task_ids(tmp_path: Path):
         "tasks": [
             {
                 "id": "same",
-                "repo": "repo",
+                "repo": "sandbox/repo",
                 "commit": "a" * 40,
                 "category": "definition",
                 "task": "one",
             },
             {
                 "id": "same",
-                "repo": "repo",
+                "repo": "sandbox/repo",
                 "commit": "a" * 40,
                 "category": "definition",
                 "task": "two",
@@ -1086,7 +1114,7 @@ def test_v2_corpus_loader_rejects_file_only_expectations(tmp_path: Path):
         "tier": "pr",
         "status": "ready",
         "repositories": {
-            "fixture": {
+            "sandbox/fixture": {
                 "url": "fixture://local",
                 "commit": "a" * 40,
             }
@@ -1094,7 +1122,7 @@ def test_v2_corpus_loader_rejects_file_only_expectations(tmp_path: Path):
         "tasks": [
             {
                 "id": "file-only",
-                "repo": "fixture",
+                "repo": "sandbox/fixture",
                 "commit": "a" * 40,
                 "category": "definition",
                 "task": "Explain greet",
@@ -1274,3 +1302,18 @@ def test_agent_task_executor_runs_argv_checks_and_enforces_permitted_files(
     assert result.changed_files == ("app.py",)
     assert result.permitted_files_ok is True
     assert (repo / "app.py").read_text() == "VALUE = 1\n"
+
+
+def test_prepare_repository_rejects_symlink_to_csegraph_itself(tmp_path: Path):
+    from tools.benchmarks.models import BenchmarkRepository
+    from tools.benchmarks.workspace import prepare_benchmark_repository
+
+    (tmp_path / "sandbox").mkdir()
+    (tmp_path / "sandbox" / "self").symlink_to(tmp_path, target_is_directory=True)
+    repository = BenchmarkRepository(
+        path="sandbox/self", url="https://x.invalid/r.git", commit="a" * 40
+    )
+    with pytest.raises(ValueError, match="outside sandbox or fixtures"):
+        prepare_benchmark_repository(
+            repository, repo_root=tmp_path, cache_root=tmp_path / "cache", bootstrap_missing=False
+        )

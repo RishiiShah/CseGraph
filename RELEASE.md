@@ -5,13 +5,13 @@
 Run from the repository root:
 
 ```bash
-env/bin/python -m pip install -e ".[test,dev,benchmark]"
+env/bin/python -m pip install -e ".[test,dev]"
 env/bin/python -m pytest tests/ -q
 env/bin/python -m ruff format --check .
 env/bin/python -m ruff check .
 env/bin/python -m mypy csegraph tools
 env/bin/python -m compileall -q csegraph tools csegraph-vscode
-env/bin/csegraph index . --json
+env/bin/csegraph index benchmarks/fixtures/adaptive_pr --json
 env/bin/python tools/run_adaptive_retrieval_benchmark.py \
   --corpus pr \
   --modes cold,warm \

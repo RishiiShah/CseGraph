@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import json
+import posixpath
 import shlex
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any, Mapping
 
 from tools.benchmarks.models import (
@@ -313,15 +314,14 @@ def load_tasks(
 
 
 def _reject_csegraph_self_repository(value: str, *, context: str) -> None:
-    normalized = value.replace("\\", "/").strip().strip("/")
-    while normalized.startswith("./"):
-        normalized = normalized[2:]
-    lowered = normalized.lower()
-    if lowered in {"", ".", "csegraph"} or lowered.startswith("csegraph/"):
-        raise ValueError(
-            f"{context} points at CseGraph itself; benchmark corpora must use sandbox "
-            "or fixture repositories."
-        )
+    parts = PurePosixPath(posixpath.normpath(value.replace("\\", "/").strip())).parts
+    if parts[:1] == ("sandbox",) and len(parts) >= 2:
+        return
+    if parts[:2] == ("benchmarks", "fixtures") and len(parts) >= 3:
+        return
+    raise ValueError(
+        f"{context} must be a sandbox/ or benchmarks/fixtures/ repository, not CseGraph itself."
+    )
 
 
 def _parse_target_expectation(
