@@ -4,7 +4,7 @@ import contextlib
 import re
 import sqlite3
 import time
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Dict, Iterator, List, Optional, Sequence
 
 from csegraph._core.core.errors import IndexRequiredError
@@ -318,22 +318,54 @@ class ProjectIndex:
             DO UPDATE SET weight = MAX(file_edges.weight, excluded.weight)
             """
         )
-        # Tests that exercise a module through the CLI or a subprocess have no
-        # import edge. Name pairing (test_<stem>.py -> <stem>.py) covers them.
-        self.conn.execute(
+        self._link_named_tests()
+        self._link_test_mentions()
+
+    def _link_named_tests(self) -> None:
+        """Pair tests/.../test_<stem>.py with <stem>.py.
+
+        Tests that exercise a module through the CLI or a subprocess have no
+        import edge. When several modules share the basename, keep the one whose
+        directory best matches the test's directory under tests/; skip ties so a
+        shared name like utils.py does not link every copy.
+        """
+
+        candidates: dict[tuple[str, str], list[tuple[str, str]]] = {}
+        for row in self.conn.execute(
             """
-            INSERT INTO file_edges(source_file_id, target_file_id, relation, weight)
-            SELECT t.id, m.id, 'named_test', 1
+            SELECT t.id AS test_id, t.path AS test_path, m.id AS module_id, m.path AS module_path
             FROM files AS t
             JOIN files AS m ON m.name = substr(t.name, 6)
             WHERE substr(t.name, 1, 5) = 'test_'
               AND t.path LIKE 'tests/%'
               AND m.path NOT LIKE 'tests/%'
               AND m.path NOT LIKE '%/tests/%'
-            ON CONFLICT(source_file_id, target_file_id, relation) DO NOTHING
             """
-        )
-        self._link_test_mentions()
+        ):
+            key = (str(row["test_id"]), str(row["test_path"]))
+            candidates.setdefault(key, []).append((str(row["module_id"]), str(row["module_path"])))
+        rows: list[tuple[str, str]] = []
+        for (test_id, test_path), modules in candidates.items():
+            if len(modules) == 1:
+                rows.append((test_id, modules[0][0]))
+                continue
+            test_dirs = PurePosixPath(test_path).parts[1:-1]
+            scores = [
+                (_shared_dir_suffix(test_dirs, path), module_id) for module_id, path in modules
+            ]
+            best = max(score for score, _ in scores)
+            winners = [module_id for score, module_id in scores if score == best]
+            if best > 0 and len(winners) == 1:
+                rows.append((test_id, winners[0]))
+        if rows:
+            self.conn.executemany(
+                """
+                INSERT INTO file_edges(source_file_id, target_file_id, relation, weight)
+                VALUES(?, ?, 'named_test', 1)
+                ON CONFLICT(source_file_id, target_file_id, relation) DO NOTHING
+                """,
+                rows,
+            )
 
     def _link_test_mentions(self) -> None:
         """Link tests whose text names a module by dotted name or repo path.
@@ -513,3 +545,15 @@ class ProjectIndex:
 
     def optimize(self) -> None:
         self.conn.execute("PRAGMA optimize")
+
+
+def _shared_dir_suffix(test_dirs: tuple[str, ...], module_path: str) -> int:
+    """Count trailing directory names shared by a test and a module path."""
+
+    module_dirs = PurePosixPath(module_path).parts[:-1]
+    count = 0
+    for test_part, module_part in zip(reversed(test_dirs), reversed(module_dirs), strict=False):
+        if test_part != module_part:
+            break
+        count += 1
+    return count

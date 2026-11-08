@@ -42,6 +42,10 @@ Register the MCP server for a supported coding client:
 csegraph install /path/to/repository --platform codex
 ```
 
+Install adds machine-local setup files to `.gitignore`.
+Files Git already tracks stay shared.
+Pass `--no-gitignore` to skip the `.gitignore` update.
+
 ## CLI
 
 The CLI has exactly nine commands:

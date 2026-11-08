@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from csegraph import ContextRequest, ContextService, IndexService, to_dict
+from csegraph._core.index.repository import ProjectIndex
 from csegraph._core.index.services import RefreshService
 from csegraph._core.retrieval.freshness.coordinator import FreshnessCoordinator
 from csegraph._core.retrieval.token_budget import count_payload_tokens
@@ -399,3 +400,26 @@ def test_large_refresh_bounds_source_reads_and_keeps_late_task_match(tmp_path: P
     assert len(reads) <= 160
     assert {"kind": "seed_limit", "omitted": 441} in result.context.missing
     assert {"kind": "traversal_limit"} in result.context.missing
+
+
+def test_refresh_removes_dependent_deleted_outside_changed_paths(tmp_path):
+    (tmp_path / "a.py").write_text("def f():\n    return 1\n", encoding="utf-8")
+    (tmp_path / "b.py").write_text(
+        "from a import f\n\n\ndef g():\n    return f()\n", encoding="utf-8"
+    )
+    db = tmp_path / ".csegraph" / "index.db"
+    IndexService(db).index(tmp_path)
+
+    (tmp_path / "a.py").write_text("def f():\n    return 2\n", encoding="utf-8")
+    (tmp_path / "b.py").unlink()
+    result = RefreshService(db).refresh(["a.py"], include_context=False)
+
+    assert result.deleted_files == ["b.py"]
+    index = ProjectIndex(db)
+    try:
+        paths = [row["path"] for row in index.conn.execute("SELECT path FROM files")]
+        symbols = [row["name"] for row in index.conn.execute("SELECT name FROM symbols")]
+    finally:
+        index.close()
+    assert paths == ["a.py"]
+    assert "g" not in symbols

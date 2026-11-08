@@ -144,6 +144,13 @@ def _build_parser() -> argparse.ArgumentParser:
     install.add_argument("--command", dest="server_command", default="csegraph")
     install.add_argument("--dry-run", action="store_true")
     install.add_argument("--no-verify", dest="verify", action="store_false", default=True)
+    install.add_argument(
+        "--no-gitignore",
+        dest="gitignore",
+        action="store_false",
+        default=None,
+        help="Do not add setup files to .gitignore (share them with your team).",
+    )
     _add_json(install)
 
     serve = subparsers.add_parser("serve", help="Start the MCP stdio server.")
@@ -255,7 +262,7 @@ def _dispatch(args: argparse.Namespace) -> Any:
             dry_run=args.dry_run,
             instructions=None,
             hooks=None,
-            gitignore=None,
+            gitignore=args.gitignore,
             verify=args.verify,
         )
     if args.command == "serve":
