@@ -73,6 +73,18 @@ def test_file_impact_depth_zero_returns_only_seeds(tmp_path: Path):
     assert [hit.path for hit in hits] == ["b.py"]
 
 
+def test_file_impact_mixed_direction_is_related_not_dependent(tmp_path: Path):
+    repo, db = _project(tmp_path)
+    (repo / "sibling.py").write_text("from b import helper\n")
+    RefreshService(db).refresh()
+    index = ProjectIndex(db)
+    try:
+        hits = file_impact(index, [_file_id(index, "a.py")], depth=2)
+    finally:
+        index.close()
+    assert next(hit for hit in hits if hit.path == "sibling.py").role == "related"
+
+
 def test_pack_files_covers_every_candidate_and_upgrades_by_role(tmp_path: Path):
     repo, db = _project(tmp_path)
     index = ProjectIndex(db)

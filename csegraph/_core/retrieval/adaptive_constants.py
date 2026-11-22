@@ -63,3 +63,15 @@ _STRUCTURAL_WORDS = {
     "path",
     "structure",
 }
+# Requests that ask for relationships even when the wording is not a graph term.
+# They still get the graph continuation; slice planning stays lexical so an exact
+# target is not expanded into unrequested slices.
+_STRUCTURAL_REQUEST_WORDS = _STRUCTURAL_WORDS | {
+    "configuration",
+    "control",
+    "dispatch",
+    "flow",
+    "pipeline",
+    "registration",
+    "routing",
+}
