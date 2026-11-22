@@ -755,3 +755,18 @@ fn resolves_local_decorators_without_guessing_ambiguous_names() {
     refresh(&repo.0).unwrap();
     assert_eq!(count(), 0);
 }
+
+#[test]
+fn refresh_with_new_parse_error_reports_it_and_keeps_other_files() {
+    let repo = Repo::new();
+    fs::write(repo.0.join("stable.py"), "def stable_fn():\n    return 1\n").unwrap();
+    fs::write(repo.0.join("broken.py"), "def broken_fn():\n    pass\n").unwrap();
+    build_index(&repo.0).unwrap();
+    fs::write(repo.0.join("broken.py"), "def broken_fn(:\n").unwrap();
+    csegraph_native::refresh(&repo.0).unwrap();
+    let status = csegraph_native::status(&repo.0).unwrap();
+    assert_eq!(status["parse_errors"], 1);
+    assert!(get_context(&repo.0, "stable_fn")
+        .unwrap()
+        .contains("return 1"));
+}
