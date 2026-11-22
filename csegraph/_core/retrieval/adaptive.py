@@ -47,6 +47,7 @@ from csegraph._core.text.query_tokenizer import query_tokenizer
 from .adaptive_constants import (
     _DEBUG_WORDS,
     _EDIT_WORDS,
+    _STRUCTURAL_REQUEST_WORDS,
     _STRUCTURAL_WORDS,
     ADAPTIVE_SCHEMA_VERSION,
     TARGET_CONFIDENCE_THRESHOLD,
@@ -211,7 +212,7 @@ class ContextService:
                 slices=[],
                 warnings=list(freshness.warnings),
             )
-            if plan.get("plan_mode") == "structural":
+            if _requests_structural_context(request.task, intent):
                 response.next = {
                     "tool": "csegraph_graph",
                     "arguments": {
@@ -419,6 +420,15 @@ def _infer_intent(task: str, requested: str) -> str:
     if "review" in tokens or "merge" in tokens:
         return "review"
     return "understand"
+
+
+def _requests_structural_context(task: str, intent: str) -> bool:
+    """True when the caller asked about relationships, not just a definition."""
+
+    if intent != "understand":
+        return False
+    tokens = set(query_tokenizer.tokenize(task))
+    return bool(tokens & _STRUCTURAL_REQUEST_WORDS)
 
 
 def _plan_mode(task: str, intent: str) -> str:

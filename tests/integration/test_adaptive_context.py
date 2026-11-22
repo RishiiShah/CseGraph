@@ -208,6 +208,35 @@ def test_removed_request_options_are_rejected_by_the_type(tmp_path: Path):
         )
 
 
+def test_structural_flow_request_offers_graph_continuation(tmp_path: Path):
+    repo, db = _repo(tmp_path)
+
+    payload = to_dict(
+        ContextService(db).retrieve(
+            ContextRequest(
+                repo=str(repo),
+                task="Trace the data flow around greet",
+                target="greet",
+            )
+        )
+    )
+
+    assert payload["next"]["tool"] == "csegraph_graph"
+    assert payload["next"]["arguments"]["node"] == "symbol::app.py::function::greet"
+
+
+def test_definition_request_has_no_graph_continuation(tmp_path: Path):
+    repo, db = _repo(tmp_path)
+
+    payload = to_dict(
+        ContextService(db).retrieve(
+            ContextRequest(repo=str(repo), task="Explain greet", target="greet")
+        )
+    )
+
+    assert "next" not in payload
+
+
 def test_ambiguous_response_has_standard_continuation_shape(tmp_path: Path):
     repo = tmp_path / "repo"
     repo.mkdir()

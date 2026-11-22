@@ -22,7 +22,7 @@ DEFAULT_MAX_REFERENCES = 60
 FILE_CONTEXT_SCHEMA = "csegraph-context-v6"
 FILE_CHAR_CEILING = 2 * 1024 * 1024
 _IN_CHUNK = 400
-_ROLE_RANK = {"changed": 0, "dependent": 1, "dependency": 2}
+_ROLE_RANK = {"changed": 0, "dependent": 1, "dependency": 2, "related": 3}
 
 
 @dataclass
@@ -54,9 +54,9 @@ def file_impact(
 ) -> list[FileHit]:
     """Breadth-first over file edges, both directions. One statement per chunk per level.
 
-    ``dependent`` means the file imports or calls into the frontier, so a change
-    there impacts it. ``dependency`` means the frontier imports or calls it; it is
-    returned as context, not as impact. ``tested_by`` edges always count as dependent.
+    ``dependent`` and ``dependency`` require a consistently directed path from a
+    seed. Mixed-direction paths are ``related`` context. ``tested_by`` edges count
+    as dependent.
     """
 
     seeds = list(dict.fromkeys(item for item in seed_file_ids if item))
@@ -106,6 +106,9 @@ def file_impact(
                     if row["direction"] == "in" or relation == "tested_by"
                     else "dependency"
                 )
+                parent_role = seen[str(row["node"])].role
+                if parent_role not in {"changed", role}:
+                    role = "related"
                 seen[other] = FileHit(
                     other,
                     str(row["path"]),
