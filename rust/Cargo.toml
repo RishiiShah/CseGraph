@@ -1,0 +1,20 @@
+[package]
+name = "csegraph-native"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+tree-sitter = "0.25"
+tree-sitter-python = "0.25"
+tree-sitter-javascript = "0.25"
+tree-sitter-typescript = "0.23"
+rusqlite = { version = "0.37", features = ["bundled"] }
+serde_json = "1"
+ignore = "0.4"
+globset = "0.4"
+tiktoken-rs = "0.7"
+toml_edit = "0.25.19"
+
+[target."cfg(unix)".dependencies]
+libc = "0.2.189"
