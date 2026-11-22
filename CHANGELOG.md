@@ -6,9 +6,15 @@ All notable changes to CseGraph are recorded here.
 
 ### Changed
 
-- Default `context` contract is now the file-level `csegraph-context-v6` with a
-  2000-token budget. Select `contract=symbol` (`--contract symbol`) for the legacy
-  `csegraph-context-v5` response and its 800-token default.
+- Native default `context` contract is now `symbol` (`csegraph-context-v5`,
+  800-token budget): target slice only. Select `--contract file` (`contract=file`)
+  for `csegraph-context-v6` with a 2000-token budget. Sandbox lookup: same
+  correctness (75/96 each), 309 vs 1233 response tokens per correct answer.
+- Native index schema is `PRAGMA user_version = 14`. Upgrading from 13 rebuilds
+  symbols once on next `index` or refresh; this removes duplicate symbol rows from
+  `typing.overload` stubs.
+- Native symbol extraction skips `@overload` stubs; only the implementation is indexed.
+- Native discovery canonicalizes each parent directory once, not each file.
 - Index schema is now `csegraph-sqlite-v13` (adds `file_edges`). Existing indexes
   report `index_required`; run `csegraph index` once. There is no migration.
 - Git repositories discover only files in the git index; an empty index discovers
@@ -55,6 +61,8 @@ All notable changes to CseGraph are recorded here.
   ATSE/ATE compression.
 - Preserve stopword symbol names in path summaries, keep decorator roles
   consistent across retrieval paths, and bound cumulative expansion relationships.
+- Offer the `csegraph_graph` continuation for structural wording such as flow,
+  routing, dispatch, and registration, not only graph, path, and architecture.
 
 ## 2.0.1
 

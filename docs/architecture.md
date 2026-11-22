@@ -25,33 +25,35 @@ listings abort indexing or refresh rather than being treated as empty repositori
 `contract`, `token_budget`, `source_mode`, and `diagnostic`. The first two are required.
 `diagnostic` is a boolean and defaults to `false`.
 
-The default `contract="file"` returns `csegraph-context-v6` with a default budget
-of 2000 tokens. It resolves a target, follows file relationships for two hops
-(one for explicit immediate/one-hop tasks), and prioritizes path coverage.
-`files` contains whole-file code for changed files when it fits, otherwise
-symbol outlines; `references` contains compact `path role distance relations`
-strings. `forms` counts the returned code, outline, and reference entries.
-`more` counts additional paths beyond the 60-entry cap by distance; `omitted`
-reports budget omissions. File traversal has a 5000-node discovered-node ceiling, so counts
-describe discovered paths rather than an exhaustive dependency inventory. This
-ceiling limits discovered nodes; a dense adjacency query can still read more rows.
-Statuses include `ready`, `partial` (budget omissions or a non-zero `more` count), `ambiguous`, `needs_target`, `index_required`,
-and `refresh_required`. Ambiguous results can include the top candidate's files
-and alternative targets. Read returned files directly for complete source.
+The default `contract="symbol"` returns `csegraph-context-v5` with an 800-token
+default budget. Required fields are `schema_version`, `status`, and `slices`;
+slices carry `path`, `lines`, `symbol`, `role`, and `code`. The response also
+carries `target` (`id`, `name`, `path`, `lines`) even when code is omitted by budget.
+Optional fields are `candidates`, `missing`, `next`, `warnings`, and requested
+`diagnostics`, all within the same response budget. Symbol mode returns target source
+by default, its first line for non-edit impact requests; `source_mode="always"`
+includes selected symbols and `"never"` omits code. Every continuation is
+`{tool, arguments?, reason?}`. Statuses: `ready`, `partial`, `ambiguous`,
+`not_found`, `insufficient`.
+
+Ambiguity is never guessed. A name with several definitions (methods included)
+returns `ambiguous` with `candidates`; retry with one candidate `id` as target.
+Exact-case symbol matches win over case-folded matches.
+
+Select `contract="file"` in MCP or `--contract file` in the CLI for
+`csegraph-context-v6`, with a 2000-token default. It resolves a target, follows file
+relationships for two hops (one for explicit immediate/one-hop tasks), and prioritizes
+path coverage. `files` contains whole-file code for changed files when it fits,
+otherwise symbol outlines (at most 40 entries per file; the rest appear as
+`outline_omitted`). `references` contains compact `path role distance relations`
+strings, capped at 20; extra paths count in `more` and `omitted`. Traversal stops
+after 200 files and sets `traversal_limited`. Counts describe discovered paths, not
+an exhaustive dependency inventory. `forms` counts returned code, outline, and
+reference entries. Statuses add `needs_target`, `index_required`, and `refresh_required`.
 The complete response fits the requested budget. Under pressure, omission paths
 can become a count, and advisory fields can be cleared with their names recorded
 in `metadata_omitted`. `tokens` counts the complete response. `source_mode="never"`
-excludes code bodies; `auto` and `always` use the same file-packing policy.
-`task_kind` and `diagnostic` affect legacy symbol mode only.
-
-Select `contract="symbol"` in MCP or `--contract symbol` in the CLI for legacy
-`csegraph-context-v5`, with an 800-token default. Required fields are
-`schema_version`, `status`, and `slices`; slices carry `path`, `lines`, `symbol`,
-`role`, and `code`. Optional fields are `candidates`, `missing`, `next`, `warnings`,
-and requested `diagnostics`, all within the same response budget.
-Symbol mode returns target source by default, its first line for non-edit impact
-requests; `source_mode="always"` includes selected symbols and `"never"` omits code.
-Every continuation is `{tool, arguments?, reason?}`.
+excludes code bodies.
 
 File-mode reads have a 2097152-character ceiling.
 Target source reserves at most 90% of the budget before reference packing.

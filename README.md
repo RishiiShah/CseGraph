@@ -14,6 +14,22 @@ CseGraph 2.0 is a hard compatibility cutoff:
 
 ## Install
 
+An experimental Python-free Rust runtime is available as a local npm package.
+Build and package it on the target machine:
+
+```bash
+cargo build --release --manifest-path rust/Cargo.toml
+mkdir -p /tmp/csegraph-package
+node npm/pack.mjs rust/target/release/csegraph-native /tmp/csegraph-package
+npm install /tmp/csegraph-package/*.tgz
+```
+
+The package includes a Node launcher and a platform-specific native executable;
+neither requires Python or Rust. Its graph coverage and
+CLI/MCP response contracts remain incomplete; see [native port](rust/README.md).
+
+The existing Python release remains available:
+
 CseGraph requires Python 3.10 or newer.
 
 ```bash
@@ -86,8 +102,8 @@ Every MCP input schema rejects unknown properties.
 
 | Operation | Default response | Token budget |
 |---|---|---:|
-| `context` | File contract v6 | 2000 |
-| `context --contract symbol` | Legacy symbol contract v5 | 800 |
+| `context` | Symbol contract v5 | 800 |
+| `context --contract file` | File contract v6 | 2000 |
 | `refresh` | Symbol context plus optional file context | 1600 |
 
 Budgets accept integers from 256 through 16384 and bound the complete serialized
