@@ -171,6 +171,7 @@ class ProjectIndex:
         root_dir: str,
         include_roots: Optional[Sequence[str]] = None,
         indexed_untracked_paths: Optional[Sequence[str]] = None,
+        dirty_indexed_paths: Optional[Sequence[str]] = None,
         file_count: int | None = None,
         symbol_count: int | None = None,
     ) -> None:
@@ -191,6 +192,8 @@ class ProjectIndex:
             rows["include_roots"] = compact_json(list(include_roots))
         if indexed_untracked_paths is not None:
             rows["indexed_untracked_paths"] = compact_json(sorted(set(indexed_untracked_paths)))
+        if dirty_indexed_paths is not None:
+            rows["dirty_indexed_paths"] = compact_json(sorted(set(dirty_indexed_paths)))
         if file_count is not None:
             rows["file_count"] = str(int(file_count))
         if symbol_count is not None:

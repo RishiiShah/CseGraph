@@ -470,3 +470,39 @@ def test_refresh_removes_dependent_deleted_outside_changed_paths(tmp_path):
         index.close()
     assert paths == ["a.py"]
     assert "g" not in symbols
+
+
+def test_explicit_refresh_detects_git_revert_of_previously_refreshed_edit(tmp_path):
+    import subprocess
+
+    repo = tmp_path / "repo"
+    (repo / "pkg").mkdir(parents=True)
+    (repo / ".gitignore").write_text(".csegraph/\n", encoding="utf-8")
+    # Subdirectory .gitignore triggers the git-status freshness path rather than tiny walk.
+    (repo / "pkg" / ".gitignore").write_text("*.tmp\n", encoding="utf-8")
+    target = repo / "pkg" / "app.py"
+    original = "def greet():\n    return 'hi'\n"
+    target.write_text(original, encoding="utf-8")
+    git = ["git", "-c", "user.email=test@example.com", "-c", "user.name=Test"]
+    subprocess.run([*git, "init", "-q"], cwd=repo, check=True)
+    subprocess.run([*git, "add", "-A"], cwd=repo, check=True)
+    subprocess.run([*git, "commit", "-qm", "init"], cwd=repo, check=True)
+
+    db = repo / ".csegraph" / "index.db"
+    IndexService(db).index(repo)
+
+    # Modify a tracked file and refresh so the index captures the dirty edit.
+    target.write_text("def greet():\n    return 'edited'\n\ndef extra():\n    return 1\n")
+    edited = FreshnessCoordinator(db).explicit_refresh(repo)
+    assert edited.changed_files == ["pkg/app.py"]
+
+    # Reverting back to HEAD makes git status clean, yet the index still holds the edit.
+    target.write_text(original, encoding="utf-8")
+    reverted = FreshnessCoordinator(db).explicit_refresh(repo)
+    assert reverted.changed_files == ["pkg/app.py"]
+    index = ProjectIndex(db)
+    try:
+        names = [row["name"] for row in index.conn.execute("SELECT name FROM symbols")]
+    finally:
+        index.close()
+    assert names == ["greet"]

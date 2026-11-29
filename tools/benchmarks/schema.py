@@ -96,6 +96,7 @@ def load_corpus(
         expected_status = str(raw.get("expected_status") or "ready")
         if expected_status not in {
             "ready",
+            "partial",
             "ambiguous",
             "insufficient",
             "index_required",

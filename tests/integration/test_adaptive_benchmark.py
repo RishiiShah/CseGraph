@@ -576,7 +576,7 @@ def test_pr_adaptive_corpus_has_balanced_twenty_two_task_v2_fixture():
         any(evidence.path.startswith(("test/", "tests/")) for evidence in task.required_evidence)
         for task in tasks
     )
-    assert sum(task.expected_status == "insufficient" for task in tasks) >= 1
+    assert sum(task.expected_status in {"partial", "insufficient"} for task in tasks) >= 1
     assert all(task.permitted_ranges for task in tasks)
     assert all(
         task.expected_target is not None for task in tasks if task.expected_status == "ready"
