@@ -121,7 +121,7 @@ def test_low_budget_reports_missing_target_source(tmp_path: Path):
                 task="Change large",
                 target="large",
                 task_kind="edit",
-                token_budget=256,
+                token_budget=350,
             )
         )
     )
@@ -131,7 +131,7 @@ def test_low_budget_reports_missing_target_source(tmp_path: Path):
     assert [item["code"] for item in payload["slices"]] == ["def large():\n"]
     missing = payload["missing"][0]
     assert missing["kind"] == "target_source" and missing["omitted"] == "body"
-    assert payload["next"]["arguments"]["token_budget"] == missing["required_budget"] > 256
+    assert payload["next"]["arguments"]["token_budget"] == missing["required_budget"] > 350
 
 
 def test_dispatch_user_task_keeps_order_handlers_ahead_of_user_handlers(tmp_path: Path):

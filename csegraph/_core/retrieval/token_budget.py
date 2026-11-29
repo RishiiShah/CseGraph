@@ -23,9 +23,11 @@ def _load_encoding(name: str) -> Any | None:
         raise ValueError(f"encoding must be one of: {choices}")
     try:
         import tiktoken
-    except ImportError:
+
+        return tiktoken.get_encoding(name)
+    except Exception:
+        # Offline environments without a cached BPE table fall back to chars/3 proxy.
         return None
-    return tiktoken.get_encoding(name)
 
 
 def token_estimator(encoding: str) -> str:

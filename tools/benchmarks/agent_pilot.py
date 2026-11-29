@@ -265,6 +265,18 @@ def _git_copy(workdir: Path, source: Path) -> Path:
     return repo
 
 
+def _commit_seed(repo: Path) -> None:
+    """Commit seeded changes so git diff does not leak the bug location."""
+    status = subprocess.run(
+        ["git", "status", "--porcelain"], cwd=repo, capture_output=True, text=True, check=True
+    )
+    if not status.stdout.strip():
+        return
+    git = ["git", "-c", "user.email=bench@example.invalid", "-c", "user.name=bench"]
+    subprocess.run([*git, "add", "-A"], cwd=repo, check=True)
+    subprocess.run([*git, "commit", "-qm", "fixture", "--amend"], cwd=repo, check=True)
+
+
 def _judge(repo: Path, spec: dict[str, Any]) -> dict[str, Any]:
     hidden_file = repo / spec["hidden_path"]
     hidden_file.parent.mkdir(parents=True, exist_ok=True)
@@ -425,6 +437,7 @@ def run_once(
     with tempfile.TemporaryDirectory(prefix="agent_pilot_") as tmp:
         repo = _git_copy(Path(tmp), spec["source"])
         spec["seed"](repo)
+        _commit_seed(repo)
         record: dict[str, Any] = {"task": task, "arm": arm}
         if arm == "cegraph_context":
             record["index"] = _index(repo)

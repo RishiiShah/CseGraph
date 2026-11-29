@@ -155,6 +155,30 @@ def to_dict(value: Any) -> Any:
     return value
 
 
+def _trim_collection_fields(
+    payload: Dict[str, Any],
+    omitted: Dict[str, int],
+    keys: tuple[str, ...],
+    fits: Any,
+) -> None:
+    for key in keys:
+        items = payload.get(key)
+        if not items:
+            continue
+        total = len(items)
+        while items and not fits():
+            items = (
+                dict(list(items.items())[: len(items) // 2])
+                if isinstance(items, dict)
+                else items[: len(items) // 2]
+            )
+            omitted[key] = total - len(items)
+            if items:
+                payload[key] = items
+            else:
+                payload.pop(key, None)
+
+
 def _fit_refresh_payload(payload: Dict[str, Any], budget: int) -> None:
     from csegraph._core.retrieval.token_budget import (
         DEFAULT_ENCODING,
@@ -175,31 +199,14 @@ def _fit_refresh_payload(payload: Dict[str, Any], budget: int) -> None:
             del payload[key]
     omitted: Dict[str, int] = {}
     payload["omitted"] = omitted
-    # Keep exact counters and source ahead of repetitive metadata.
-    for key in (
-        "unchanged_files",
-        "changed_symbols",
-        "impacted_files",
-        "changed_files",
-        "deleted_files",
-        "parse_errors",
-        "warnings",
-    ):
-        items = payload.get(key)
-        if not items:
-            continue
-        total = len(items)
-        while items and not fits():
-            items = (
-                dict(list(items.items())[: len(items) // 2])
-                if isinstance(items, dict)
-                else items[: len(items) // 2]
-            )
-            omitted[key] = total - len(items)
-            if items:
-                payload[key] = items
-            else:
-                payload.pop(key, None)
+    # Trim verbose metadata before advisory context, and keep compact impacted/changed path lists
+    # ahead of extra context slices so callers can see affected files.
+    _trim_collection_fields(
+        payload,
+        omitted,
+        ("unchanged_files", "changed_symbols", "parse_errors", "warnings"),
+        fits,
+    )
     file_context = payload.get("file_context")
     if isinstance(file_context, dict) and not fits():
         # File context is advisory: drop its tail before touching counters.
@@ -239,6 +246,16 @@ def _fit_refresh_payload(payload: Dict[str, Any], budget: int) -> None:
             item = context.pop(key, None)
             if item:
                 omitted[f"context.{key}"] = len(item) if isinstance(item, (list, dict)) else 1
+        while len(context.get("slices") or []) > 1 and not fits():
+            context["slices"].pop()
+            omitted["context.slices"] = omitted.get("context.slices", 0) + 1
+    _trim_collection_fields(
+        payload,
+        omitted,
+        ("impacted_files", "changed_files", "deleted_files"),
+        fits,
+    )
+    if isinstance(context, dict) and context.get("slices") and not fits():
         while context.get("slices") and not fits():
             context["slices"].pop()
             omitted["context.slices"] = omitted.get("context.slices", 0) + 1
