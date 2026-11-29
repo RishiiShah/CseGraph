@@ -351,6 +351,11 @@ jobs:
           python -m pip install --upgrade pip -e ".[test]"
           npm install --global pyright@1.1.407
 
+      - name: Run both context contracts against frozen task scope
+        run: |
+          python tools/run_context_scope_benchmark.py --fail-on-gates --output benchmark_results/context_scope_auto.json
+          python tools/run_context_scope_benchmark.py --source-mode always --fail-on-gates --output benchmark_results/context_scope_always.json
+
       - name: Run adaptive retrieval PR gates
         run: |
           python tools/run_adaptive_retrieval_benchmark.py \
@@ -366,7 +371,10 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: adaptive-pr-benchmark
-          path: benchmark_results/adaptive_pr.json
+          path: |
+            benchmark_results/adaptive_pr.json
+            benchmark_results/context_scope_auto.json
+            benchmark_results/context_scope_always.json
           if-no-files-found: error
 
   vscode:

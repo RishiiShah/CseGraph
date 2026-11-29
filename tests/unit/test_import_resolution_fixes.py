@@ -27,6 +27,17 @@ def test_repeated_imports_from_one_module_keep_every_binding(tmp_path: Path):
     assert ("symbol::main.py::function::run", "symbol::utils.py::function::b") in calls
 
 
+def test_module_qualified_call_resolves_in_imported_module(tmp_path: Path):
+    (tmp_path / "utils.py").write_text("def helper():\n    return 1\n")
+    (tmp_path / "other.py").write_text("def helper():\n    return 2\n")
+    (tmp_path / "main.py").write_text(
+        "import utils as tools\n\ndef run():\n    return tools.helper()\n"
+    )
+    calls = _edges(_index(tmp_path), "calls")
+    assert ("symbol::main.py::function::run", "symbol::utils.py::function::helper") in calls
+    assert ("symbol::main.py::function::run", "symbol::other.py::function::helper") not in calls
+
+
 def test_relative_import_in_package_init_resolves_inside_the_package(tmp_path: Path):
     pkg = tmp_path / "pkg"
     pkg.mkdir()
@@ -60,3 +71,19 @@ def test_refresh_links_importers_of_a_newly_added_module(tmp_path: Path):
     assert ("symbol::main.py::function::go", "symbol::newmod.py::function::helper") in _edges(
         db, "calls"
     )
+
+
+def test_function_local_and_guarded_imports_resolve_calls(tmp_path: Path):
+    (tmp_path / "utils.py").write_text("def helper():\n    return 1\n")
+    (tmp_path / "other.py").write_text("def helper():\n    return 2\n\ndef tool():\n    return 3\n")
+    (tmp_path / "main.py").write_text(
+        "try:\n    from other import tool\nexcept ImportError:\n    tool = None\n\n"
+        "def run():\n    from utils import helper\n\n    return helper()\n\n"
+        "def go():\n    return tool()\n"
+    )
+    db = _index(tmp_path)
+    calls = _edges(db, "calls")
+    assert ("symbol::main.py::function::run", "symbol::utils.py::function::helper") in calls
+    assert ("symbol::main.py::function::run", "symbol::other.py::function::helper") not in calls
+    assert ("symbol::main.py::function::go", "symbol::other.py::function::tool") in calls
+    assert ("file::main.py", "file::utils.py") in _edges(db, "imports")

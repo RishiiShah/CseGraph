@@ -6,6 +6,20 @@ from csegraph._core.text.query_tokenizer import query_tokenizer
 
 from .adaptive_caps import HARD_MAX_CANDIDATES
 
+_ROLE_TERMS = {
+    "test": {"test", "tests", "testing", "coverage"},
+    "caller": {"caller", "callers", "reference", "references", "usage", "used"},
+    "dependency": {"dependency", "dependencies", "import", "imports", "flow", "routing"},
+}
+
+
+def _requested_context_roles(task: str) -> set[str]:
+    tokens = set(query_tokenizer.tokenize(task))
+    roles = {role for role, terms in _ROLE_TERMS.items() if tokens & terms}
+    if {"test", "impact"} <= tokens and not tokens & {"tests", "testing", "coverage"}:
+        roles.discard("test")
+    return roles
+
 
 def _slice_key(row: dict[str, Any]) -> tuple[str, int, int]:
     return (
@@ -149,11 +163,7 @@ def _select_context_rows(
             break
 
     tokens = query_tokenizer.tokenize(task)
-    role_terms = {
-        "test": {"test", "tests", "testing", "coverage", "regression"},
-        "caller": {"caller", "callers", "reference", "references", "usage", "used"},
-        "dependency": {"dependency", "dependencies", "import", "imports", "flow", "routing"},
-    }
+    role_terms = _ROLE_TERMS
     ordered_roles = sorted(
         (
             min(
@@ -163,19 +173,10 @@ def _select_context_rows(
             role,
         )
         for role, terms in role_terms.items()
-        if any(token in terms for token in tokens)
+        if role in _requested_context_roles(task)
     )
     requested_roles: list[str] = [role for _, role in ordered_roles]
-    if (
-        intent == "debug"
-        and "test" in tokens
-        and not {
-            "tests",
-            "coverage",
-            "regression",
-        }.intersection(tokens)
-    ):
-        requested_roles = [role for role in requested_roles if role != "test"]
+    explicit_roles = bool(requested_roles)
     if not requested_roles and intent != "debug":
         requested_roles = ["dependency", "caller", "test"]
 
@@ -184,7 +185,7 @@ def _select_context_rows(
     ]
     reserve_test_count = (
         min(2, len(test_candidates), max(1, limit - 3))
-        if intent == "edit" and "test" not in requested_roles
+        if intent == "edit" and "only" not in tokens and "test" not in requested_roles
         else 0
     )
     if reserve_test_count:
@@ -205,9 +206,9 @@ def _select_context_rows(
             (role == "caller" and "callers" in tokens)
             or (role == "dependency" and "dependencies" in tokens)
             or (role == "test" and "tests" in tokens)
-            or (intent == "debug" and role == "test")
+            or (intent == "debug" and role == "test" and not explicit_roles)
         )
-        default_take = 2 if intent in {"edit", "debug", "review"} else 1
+        default_take = 1 if explicit_roles else (2 if intent in {"edit", "debug", "review"} else 1)
         take_count = len(candidates) if role_is_plural else min(default_take, len(candidates))
         for candidate in candidates[:take_count]:
             selected.append(candidate)
@@ -226,7 +227,11 @@ def _select_context_rows(
             if len(selected) >= limit:
                 break
 
-    if not matched_requested_role or intent == "debug":
+    if (
+        not explicit_roles
+        and (not matched_requested_role or intent == "debug")
+        and "only" not in tokens
+    ):
         fallback_roles = (
             ("caller", "test", "dependency")
             if intent == "debug" and not {"dependency", "dependencies"}.intersection(tokens)

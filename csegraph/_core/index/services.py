@@ -4,6 +4,7 @@ import os
 import sqlite3
 import time
 import uuid
+from contextlib import closing
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence
 
@@ -555,7 +556,7 @@ def _target_lease_owned(db_path: Path, repo_root: str, owner: str) -> bool:
     if not db_path.exists():
         return False
     try:
-        with sqlite3.connect(db_path) as conn:
+        with closing(sqlite3.connect(db_path)) as conn:
             row = conn.execute(
                 """
                 SELECT owner, expires_at

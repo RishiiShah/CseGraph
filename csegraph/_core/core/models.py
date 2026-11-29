@@ -45,6 +45,7 @@ class RefreshResult:
 
 class ContextStatus(str, Enum):
     READY = "ready"
+    PARTIAL = "partial"
     AMBIGUOUS = "ambiguous"
     INSUFFICIENT = "insufficient"
     INDEX_REQUIRED = "index_required"

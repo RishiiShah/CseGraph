@@ -92,7 +92,7 @@ def _build_parser() -> argparse.ArgumentParser:
         "--contract",
         choices=("file", "symbol"),
         default="file",
-        help="file: whole-file context (v6, default). symbol: legacy symbol slices (v5).",
+        help="file: task-selected context grouped by file (v6, default). symbol: symbol slices (v5).",
     )
     context.add_argument(
         "--token-budget",

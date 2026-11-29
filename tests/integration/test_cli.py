@@ -47,11 +47,12 @@ def test_cli_index_context_json_and_markdown(tmp_path: Path):
     assert indexed["files_indexed"] == 1
     assert context["schema_version"] == "csegraph-context-v6"
     assert context["target"]["path"] == "app.py"
-    assert any(
-        item["path"] == "app.py" and "def run" in item.get("code", "") for item in context["files"]
-    )
+    assert "def run" in context["target"]["code"]
+    assert any(item["path"] == "app.py" and item["scope"] == "symbols" for item in context["files"])
+    assert all("def run" not in item.get("code", "") for item in context["files"])
     assert "app.py" in markdown
     assert "def run" in markdown
+    assert markdown.count("def run") == 1
 
 
 def test_cli_symbol_contract_keeps_v5_shape(tmp_path: Path):

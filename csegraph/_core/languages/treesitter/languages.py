@@ -164,8 +164,16 @@ def _typescript_resolve_import(
 
 
 def _python_extract_imports(root: Node) -> List[str]:
+    # Walk the whole tree: imports inside functions, `try:` and `if TYPE_CHECKING:`
+    # are real dependencies.
+    # ponytail: bindings stay file-scoped, so a function-local name is visible
+    # file-wide; scope bindings per function if that ever mis-resolves a call.
     imports: List[str] = []
-    for child in root.children:
+    stack = list(reversed(root.children))
+    while stack:
+        child = stack.pop()
+        if child.type not in {"import_statement", "import_from_statement"}:
+            stack.extend(reversed(child.children))
         if child.type == "import_statement":
             for grandchild in child.named_children:
                 if grandchild.type == "dotted_name":

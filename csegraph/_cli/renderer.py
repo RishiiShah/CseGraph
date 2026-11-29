@@ -79,7 +79,9 @@ def render_file_context_markdown(payload: dict[str, Any]) -> str:
         elif item.get("form") == "outline":
             for entry in item.get("outline") or []:
                 start, end = entry.get("lines", [0, 0])
-                lines.append(f"- `{entry.get('signature', '')}` L{start}-{end}")
+                lines.append(
+                    f"- `{entry.get('signature') or entry.get('name', '')}` L{start}-{end}"
+                )
         lines.append("")
     references = payload.get("references") or []
     if references:
@@ -103,6 +105,8 @@ def render_file_context_markdown(payload: dict[str, Any]) -> str:
         lines.append("")
     if payload.get("metadata_omitted"):
         lines.extend([f"Metadata omitted: {', '.join(payload['metadata_omitted'])}", ""])
+    for item in payload.get("missing") or []:
+        lines.append(f"Missing: {item.get('kind', '')}, omitted: {item.get('omitted', 'unknown')}")
     return "\n".join(lines).rstrip() + "\n"
 
 

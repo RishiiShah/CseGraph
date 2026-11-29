@@ -6,7 +6,10 @@ import pytest
 
 from csegraph._core.index.repository import ProjectIndex
 from csegraph._core.index.services import IndexService
-from csegraph._core.retrieval.adaptive_expansion import _unique_reference_candidates
+from csegraph._core.retrieval.adaptive_expansion import (
+    _expand_impact,
+    _unique_reference_candidates,
+)
 from csegraph._core.retrieval.impact_batch import ImpactBatch, _NameIndex
 
 
@@ -110,3 +113,107 @@ def test_batch_bridges_file_nodes_to_symbols_with_limit(project):
         assert bridged["symbol::missing"] == ["symbol::missing"]
     finally:
         index.close()
+
+
+@pytest.mark.parametrize(
+    ("edges", "expected_role", "distance"),
+    [
+        ([("target", "middle"), ("middle", "neighbor")], "dependency", 2),
+        ([("middle", "target"), ("neighbor", "middle")], "caller", 2),
+        ([("target", "middle"), ("neighbor", "middle")], "related", 2),
+        ([("middle", "target"), ("middle", "neighbor")], "related", 2),
+        (
+            [("target", "middle"), ("leaf", "middle"), ("neighbor", "leaf")],
+            "related",
+            3,
+        ),
+        (
+            [("middle", "target"), ("middle", "leaf"), ("leaf", "neighbor")],
+            "related",
+            3,
+        ),
+        (
+            [("target", "middle"), ("neighbor", "middle"), ("neighbor", "target")],
+            "caller",
+            1,
+        ),
+        (
+            [("middle", "target"), ("middle", "neighbor"), ("target", "neighbor")],
+            "dependency",
+            1,
+        ),
+    ],
+)
+def test_impact_roles_follow_path_from_target(tmp_path, edges, expected_role, distance):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    names = sorted({name for edge in edges for name in edge})
+    source = ""
+    for name in names:
+        calls = [f"    {callee}()\n" for caller, callee in edges if caller == name]
+        source += f"def {name}():\n" + ("".join(calls) or "    pass\n") + "\n"
+    (repo / "app.py").write_text(source, encoding="utf-8")
+    db = tmp_path / "index.db"
+    IndexService(db).index(repo)
+    index = ProjectIndex(db)
+    try:
+        seed = dict(
+            index.conn.execute(
+                "SELECT s.*, f.path FROM symbols s JOIN files f ON f.id = s.file_id "
+                "WHERE s.name = 'target'"
+            ).fetchone()
+        )
+        rows, roles, relationships, _limited = _expand_impact(
+            index,
+            [seed],
+            seed["id"],
+            "edit",
+            candidate_limit=100,
+            relationship_limit=100,
+            depth=3,
+        )
+        neighbor = next(row for row in rows if row["name"] == "neighbor")
+        assert roles[neighbor["id"]] == expected_role
+        assert neighbor["_distance"] == distance
+        # Keep the actual edge and intermediate entity available for diagnostics.
+        assert any(
+            neighbor["id"] in (edge["source"], edge["target"])
+            and edge["distance"] == distance
+            and edge["via"]
+            for edge in relationships
+        )
+    finally:
+        index.close()
+
+
+def test_literal_registrations_stay_inside_the_symbol_that_holds_them(tmp_path: Path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "svc.py").write_text(
+        "class Service:\n    def status(self):\n        return 1\n\ndef handler():\n    return 2\n"
+    )
+    (repo / "app.py").write_text(
+        "from svc import handler\n\n"
+        "def routes():\n    return {'run': handler}\n\n"
+        "def envelope(status):\n    return {'status': status}\n\n"
+        "def unrelated():\n    return 3\n"
+    )
+    db = str(repo / ".csegraph" / "index.db")
+    IndexService(db).index(repo)
+    index = ProjectIndex(db)
+    try:
+        nodes = [
+            f"symbol::app.py::function::{name}" for name in ("routes", "envelope", "unrelated")
+        ]
+        edges = ImpactBatch(index).adjacent(nodes, 64)
+    finally:
+        index.close()
+
+    def registered(node: str) -> set[str]:
+        return {e["target"] for e in edges[node] if e["relation"] == "registers"}
+
+    assert registered(nodes[0]) == {"symbol::svc.py::function::handler"}
+    # A bare local name never refers to a method, and literals elsewhere in the
+    # file are not this symbol's dependencies.
+    assert registered(nodes[1]) == set()
+    assert registered(nodes[2]) == set()

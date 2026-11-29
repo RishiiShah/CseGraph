@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import time
 from collections import defaultdict
 from dataclasses import dataclass, field
@@ -405,8 +406,31 @@ def _insert_edges(
             call_resolutions: Dict[str, _TargetResolution] = {}
             for attr, relation, reverse in _SYMBOL_EDGE_SPECS:
                 for name in getattr(symbol, attr):
+                    references = _references_for(symbol, relation, name)
+                    qualified = (
+                        [
+                            re.match(r"\s*([A-Za-z_]\w*\.[A-Za-z_]\w*)\s*\(", reference.source)
+                            for reference in references
+                        ]
+                        if relation == "calls"
+                        else []
+                    )
+                    receiver_names = {match.group(1) for match in qualified if match}
+                    resolved_name = (
+                        next(iter(receiver_names))
+                        if qualified
+                        and all(qualified)
+                        and len(receiver_names) == 1
+                        and any(
+                            binding.binding_kind in {"module", "namespace"}
+                            for binding in bindings_by_local.get(
+                                next(iter(receiver_names)).split(".", 1)[0], []
+                            )
+                        )
+                        else name
+                    )
                     resolution = _resolve_call_target(
-                        name,
+                        resolved_name,
                         current_file_id,
                         batch.symbol_by_name,
                         batch.node_to_file_node,
@@ -415,7 +439,6 @@ def _insert_edges(
                     )
                     if relation == "calls":
                         call_resolutions[name] = resolution
-                    references = _references_for(symbol, relation, name)
                     target = resolution.target
                     if target and target != symbol.node_id:
                         src, tgt = (target, symbol.node_id) if reverse else (symbol.node_id, target)

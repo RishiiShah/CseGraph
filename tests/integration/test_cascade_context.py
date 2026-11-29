@@ -53,6 +53,53 @@ def test_context_reaches_transitive_callers(tmp_path: Path):
     assert ("a", "caller") in selected
 
 
+@pytest.mark.parametrize("helper_path", ["tests/views.py", "tests/test_views.py"])
+def test_test_directory_helper_keeps_graph_caller_role(tmp_path: Path, helper_path: str):
+    repo = tmp_path / "repo"
+    (repo / "tests").mkdir(parents=True)
+    (repo / "app.py").write_text("def fetch():\n    return 1\n", encoding="utf-8")
+    (repo / helper_path).write_text(
+        "from app import fetch\n\n"
+        "def get_person():\n    return fetch()\n\n"
+        "class ViewTests:\n"
+        "    def test_fetch(self):\n        assert fetch() == 1\n",
+        encoding="utf-8",
+    )
+    db = tmp_path / "index.db"
+    IndexService(db).index(repo)
+    index = ProjectIndex(db)
+    try:
+        symbols = {
+            row["name"]: dict(row)
+            for row in index.conn.execute("SELECT id, name, is_test FROM symbols")
+        }
+        target = symbols["fetch"]["id"]
+        helper = symbols["get_person"]["id"]
+        test = symbols["ViewTests.test_fetch"]["id"]
+        assert not symbols["get_person"]["is_test"]
+        assert symbols["ViewTests.test_fetch"]["is_test"]
+        edges = {
+            tuple(row) for row in index.conn.execute("SELECT source, target, relation FROM edges")
+        }
+        assert (helper, target, "calls") in edges
+        assert (target, helper, "tested_by") not in edges
+        assert (target, test, "tested_by") in edges
+    finally:
+        index.close()
+
+    result = ContextService(db).retrieve(
+        ContextRequest(
+            repo=str(repo),
+            task="Debug fetch using immediate callers, dependencies, and tests",
+            target="fetch",
+            token_budget=4000,
+        )
+    )
+    roles = {item.symbol: item.role for item in result.slices}
+    assert roles["get_person"] == "caller"
+    assert roles["ViewTests.test_fetch"] == "test"
+
+
 @pytest.mark.parametrize("scope", ["one-hop", "one hop", "immediate"])
 def test_explicit_one_hop_request_keeps_direct_scope(tmp_path: Path, scope):
     repo, db = _chain_repo(tmp_path)
@@ -203,9 +250,9 @@ def test_refresh_task_prioritizes_context_and_respects_budget(tmp_path: Path):
     repo = tmp_path / "repo"
     repo.mkdir()
     source = repo / "app.py"
-    source.write_text("def alpha():\n    return 1\n\ndef omega():\n    return 2\n")
+    source.write_text("def alpha():\n    return 1\n\ndef omega():\n    return 2\n", newline="\n")
     _handle_tool("csegraph_index", {"repo": str(repo)})
-    source.write_text("def alpha():\n    return 3\n\ndef omega():\n    return 4\n")
+    source.write_text("def alpha():\n    return 3\n\ndef omega():\n    return 4\n", newline="\n")
 
     payload = _handle_tool(
         "csegraph_refresh",

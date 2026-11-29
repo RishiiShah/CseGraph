@@ -68,9 +68,9 @@ def test_mcp_refresh_returns_changed_source_in_nested_v5_context(tmp_path: Path)
     repo = tmp_path / "repo"
     repo.mkdir()
     source = repo / "app.py"
-    source.write_text("def run():\n    return 1\n")
+    source.write_text("def run():\n    return 1\n", newline="\n")
     _handle_tool("csegraph_index", {"repo": str(repo)})
-    source.write_text("def run():\n    return 2\n")
+    source.write_text("def run():\n    return 2\n", newline="\n")
     handler = create_server().request_handlers[CallToolRequest]
 
     result = asyncio.run(

@@ -125,6 +125,34 @@ def _evaluate_v2_result(
         )
         precision = precise / len(slices)
 
+    total_span = 0
+    permitted_span = 0
+    for item in slices:
+        lines = item.get("lines")
+        if not lines:
+            continue
+        start, end = int(lines[0]), int(lines[1])
+        total_span += max(0, end - start + 1)
+        intervals = sorted(
+            (max(start, allowed.start_line), min(end, allowed.end_line))
+            for allowed in task.permitted_ranges
+            if allowed.path == item.get("path")
+            and allowed.start_line <= end
+            and allowed.end_line >= start
+        )
+        last = start - 1
+        for left, right in intervals:
+            permitted_span += max(0, right - max(left, last + 1) + 1)
+            last = max(last, right)
+    span_precision = permitted_span / total_span if total_span else precision
+    omissions_reported = (
+        not adaptive
+        or recall == 1.0
+        or (
+            result.get("status") in {"partial", "insufficient"}
+            and bool(result.get("missing") or result.get("omitted"))
+        )
+    )
     expected_next = task.expected_next_tool
     next_value = result.get("next")
     next_tool_matched = expected_next is None or (
@@ -134,6 +162,9 @@ def _evaluate_v2_result(
         "recall": recall,
         "target_found": target_found,
         "precision": precision,
+        "slice_overlap_precision": precision,
+        "span_precision": span_precision,
+        "omissions_reported": omissions_reported,
         "status_matched": status_matched,
         "role_recall": role_recall,
         "next_tool_matched": next_tool_matched,
@@ -144,6 +175,8 @@ def _evaluate_v2_result(
             and recall == 1.0
             and role_recall == 1.0
             and precision == 1.0
+            and span_precision == 1.0
+            and omissions_reported
             and next_tool_matched
             and int(result.get("tokens", 0)) <= int(result.get("budget", task.token_budget))
         ),
@@ -237,6 +270,9 @@ def _summary(
     status_rate = statistics.mean(1.0 if item["status_matched"] else 0.0 for item in adaptive)
     recall = statistics.mean(float(item["recall"]) for item in adaptive)
     precision = statistics.mean(float(item["precision"]) for item in adaptive)
+    span_precision = statistics.mean(
+        float(item.get("span_precision", item["precision"])) for item in adaptive
+    )
     role_recall = statistics.mean(float(item["role_recall"]) for item in adaptive)
     next_tool_rate = statistics.mean(1.0 if item["next_tool_matched"] else 0.0 for item in adaptive)
     baseline_recall = statistics.mean(float(item["recall"]) for item in baseline)
@@ -263,6 +299,8 @@ def _summary(
         "expected_status_rate_100pct": status_rate == 1.0,
         "slice_recall_100pct": recall == 1.0,
         "slice_precision_at_least_95pct": precision >= 0.95,
+        "span_precision_at_least_95pct": span_precision >= 0.95,
+        "omissions_reported": all(item.get("omissions_reported", True) for item in adaptive),
         "role_recall_100pct": role_recall == 1.0,
         "continuation_accuracy_100pct": next_tool_rate == 1.0,
         "median_token_ratio_within_limit": token_ratio <= token_ratio_limit,
@@ -297,6 +335,7 @@ def _summary(
         "expected_status_rate": round(status_rate, 4),
         "adaptive_recall": round(recall, 4),
         "adaptive_precision": round(precision, 4),
+        "adaptive_span_precision": round(span_precision, 4),
         "adaptive_role_recall": round(role_recall, 4),
         "adaptive_next_tool_rate": round(next_tool_rate, 4),
         "adaptive_joint_success_rate": statistics.mean(
@@ -401,6 +440,12 @@ def _result_group_summary(results: Sequence[dict[str, Any]]) -> dict[str, Any]:
         ),
         "adaptive_role_recall": round(
             statistics.mean(float(item["role_recall"]) for item in adaptive),
+            4,
+        ),
+        "adaptive_span_precision": round(
+            statistics.mean(
+                float(item.get("span_precision", item["precision"])) for item in adaptive
+            ),
             4,
         ),
         "adaptive_median_tokens": statistics.median(adaptive_tokens),

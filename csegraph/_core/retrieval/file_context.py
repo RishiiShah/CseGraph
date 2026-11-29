@@ -1,8 +1,7 @@
-"""File-mode context: whole-file coverage under a token budget (csegraph-context-v6).
+"""Task-selected context grouped by file (csegraph-context-v6).
 
-Resolves the task or target to one file, walks file edges, and packs candidates
-by coverage first, then depth. Symbol-mode (csegraph-context-v5) stays available
-through ``ContextService`` for callers that still parse it.
+Symbol targets retain their selected source spans and roles. Explicit file
+targets use whole-file impact coverage. Refresh also retains whole-file packing.
 """
 
 from __future__ import annotations
@@ -27,6 +26,7 @@ from csegraph._core.retrieval.file_graph import (
     pack_files,
 )
 from csegraph._core.retrieval.freshness import FreshnessCoordinator
+from csegraph._core.retrieval.symbol_files import selected_symbol_files
 from csegraph._core.retrieval.token_budget import (
     DEFAULT_ENCODING,
     count_payload_tokens,
@@ -71,6 +71,14 @@ class FileContextService:
             ranked, exact = _discover_candidates(
                 index, request.task, request.target, candidate_limit=12
             )
+            if request.target:
+                file = index.conn.execute(
+                    "SELECT id, path FROM files WHERE path = ? OR id = ?",
+                    (request.target.replace("\\", "/"), request.target),
+                ).fetchone()
+                if file is not None:
+                    ranked = [{**dict(file), "name": Path(file["path"]).name, "kind": "file"}]
+                    exact = True
             confidence, margin = _target_confidence(ranked, exact=exact)
             resolved = bool(
                 ranked
@@ -106,15 +114,21 @@ class FileContextService:
                 if target_code
                 else 0
             )
-            depth = 1 if _ONE_HOP.search(request.task) else 2
-            hits = file_impact(index, [file_id], depth=depth)
-            packed = pack_files(
-                repo_root,
-                hits,
-                token_budget=max(0, budget - reserved),
-                index=index,
-                include_code=request.source_mode != "never",
-            )
+            if str(seed["id"]).startswith("symbol::"):
+                packed = selected_symbol_files(self.db_path, repo_root, seed, request)
+                if request.source_mode != "never" and target_code is None:
+                    packed["status"] = "partial"
+                    packed["missing"].append({"kind": "target_source", "path": seed["path"]})
+            else:
+                depth = 1 if _ONE_HOP.search(request.task) else 2
+                hits = file_impact(index, [file_id], depth=depth)
+                packed = pack_files(
+                    repo_root,
+                    hits,
+                    token_budget=max(0, budget - reserved),
+                    index=index,
+                    include_code=request.source_mode != "never",
+                )
             status = packed["status"] if resolved else "ambiguous"
             return self._envelope(
                 request,
@@ -130,6 +144,7 @@ class FileContextService:
                     "code": target_code,
                 },
                 packed=packed,
+                next_action=packed.get("next"),
             )
         finally:
             index.close()
@@ -165,12 +180,15 @@ class FileContextService:
             "next": next_action,
             "timings_ms": {"total": round((time.perf_counter() - started) * 1000.0, 2)},
         }
+        if body.get("missing"):
+            payload["missing"] = body["missing"]
         _fit_envelope(payload, budget)
         return payload
 
 
 def _fit_envelope(payload: dict[str, Any], budget: int) -> None:
-    omitted_count = 0
+    omitted_count = sum(item.get("count", 1) for item in payload["omitted"])
+    omission_units = {item.get("unit", "files") for item in payload["omitted"]}
     metadata_omitted: list[str] = []
     while True:
         payload["forms"] = {
@@ -179,7 +197,13 @@ def _fit_envelope(payload: dict[str, Any], budget: int) -> None:
             "reference": len(payload["references"]),
         }
         if omitted_count:
-            payload["omitted"] = [{"count": omitted_count, "reason": "token_budget"}]
+            payload["omitted"] = [
+                {
+                    "count": omitted_count,
+                    "reason": "context_limit",
+                    "unit": "symbols" if omission_units == {"symbols"} else "files",
+                }
+            ]
         if metadata_omitted:
             payload["metadata_omitted"] = metadata_omitted
         for _ in range(8):
@@ -200,24 +224,52 @@ def _fit_envelope(payload: dict[str, Any], budget: int) -> None:
         elif payload["task"] is not None:
             payload["task"] = None
             metadata_omitted.append("task")
-        elif payload["target"] is not None and payload["target"].get("code") is not None:
-            payload["target"]["code"] = None
-            metadata_omitted.append("target.code")
         elif payload["references"]:
             payload["references"].pop()
             omitted_count += 1
+        elif coded := [item for item in payload["files"] if item.get("code")]:
+            # Degrade to outline before dropping: a caller's name and lines cost a
+            # few tokens; dropping the file hides that the relationship exists.
+            coded[-1].pop("code")
+            coded[-1].pop("ranges", None)
+            coded[-1]["form"] = "outline"
+            if "files.code" not in metadata_omitted:
+                metadata_omitted.append("files.code")
+            if payload["status"] == "ready":
+                payload["status"] = "partial"
         elif payload["files"]:
-            payload["files"].pop()
-            omitted_count += 1
+            removed = payload["files"].pop()
+            target = payload["target"] or {}
+            redundant_target = (
+                removed.get("scope") == "symbols"
+                and removed["path"] == target.get("path")
+                and not removed.get("code")
+                and all(item["name"] == target.get("name") for item in removed.get("outline", []))
+            )
+            if not redundant_target:
+                omitted_count += 1
+        elif payload["target"] is not None and payload["target"].get("code") is not None:
+            payload["target"]["code"] = None
+            metadata_omitted.append("target.code")
+            if payload["status"] == "ready":
+                payload["status"] = "partial"
         elif payload["target"] is not None:
             payload["target"] = None
             metadata_omitted.append("target")
         elif payload["next"] is not None:
             payload["next"] = None
             metadata_omitted.append("next")
+        elif payload.get("missing") and any(
+            set(item) - {"kind", "omitted"} for item in payload["missing"]
+        ):
+            payload["missing"] = [
+                {key: value for key, value in item.items() if key in {"kind", "omitted"}}
+                for item in payload["missing"]
+            ]
         else:
             status = payload["status"]
             more = payload["more"]["count"]
+            missing = bool(payload.get("missing"))
             payload.clear()
             payload.update(
                 {
@@ -235,6 +287,8 @@ def _fit_envelope(payload: dict[str, Any], budget: int) -> None:
                     "metadata_omitted": ["other"],
                 }
             )
+            if missing:
+                payload["missing"] = [{"kind": "context_limit"}]
             for _ in range(8):
                 tokens = count_payload_tokens(payload, DEFAULT_ENCODING)
                 if payload["tokens"] == tokens:

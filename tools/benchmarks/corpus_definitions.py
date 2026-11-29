@@ -17,9 +17,9 @@ from tools.benchmarks.workspace import _fixture_revision
 
 CORPUS_NAMES = ("pr", "nightly", "release", "sandbox")
 CORPUS_VERSIONS = {
-    "pr": "2026.07.4",
-    "nightly": "2026.07.2",
-    "release": "2026.11.06",
+    "pr": "2026.11.26",
+    "nightly": "2026.11.26.2",
+    "release": "2026.11.26",
     "sandbox": "2026.11.06-sandbox-lookup-v3",
 }
 REPOSITORY_URLS = {
@@ -379,7 +379,7 @@ _TASKS: dict[str, tuple[dict[str, Any], ...]] = {
             "benchmarks/fixtures/adaptive_pr",
             "fixture-debug-save-user",
             "debug",
-            "Debug save_user and inspect its caller",
+            "Debug save_user and inspect its immediate caller",
             target="save_user",
             expected_target=_target(
                 "src/repository.py",
@@ -400,7 +400,7 @@ _TASKS: dict[str, tuple[dict[str, Any], ...]] = {
             "benchmarks/fixtures/adaptive_pr",
             "fixture-impact-display-name",
             "cross-file",
-            "Update display_name and inspect normalization",
+            "Update display_name and inspect its normalization dependency and immediate test",
             target="display_name",
             expected_target=_target(
                 "src/service.py",
@@ -411,6 +411,7 @@ _TASKS: dict[str, tuple[dict[str, Any], ...]] = {
             evidence=(
                 _evidence("src/service.py", 11, role="target"),
                 _evidence("src/math_ops.py", 9, role="dependency"),
+                _evidence("tests/test_service.py", 8, role="test"),
             ),
             permitted=(
                 _range("src/service.py", 11, 12),
@@ -430,8 +431,19 @@ _TASKS: dict[str, tuple[dict[str, Any], ...]] = {
                 name="create_user",
                 id="symbol::src/service.py::function::create_user",
             ),
-            evidence=(_evidence("src/service.py", 6, role="target"),),
-            permitted=(_range("src/service.py", 6, 8),),
+            evidence=(
+                _evidence("src/service.py", 6, role="target"),
+                _evidence("src/math_ops.py", 9, role="dependency"),
+                _evidence("src/user_handlers.py", 4, role="caller"),
+            ),
+            permitted=(
+                _range("src/service.py", 6, 8),
+                _range("src/math_ops.py", 9, 10),
+                _range("src/models.py", 1, 6),
+                _range("src/repository.py", 4, 5),
+                _range("src/user_handlers.py", 4, 5),
+                _range("tests/test_service.py", 4, 5),
+            ),
             expected_next_tool="csegraph_graph",
         ),
         _task(
@@ -446,8 +458,15 @@ _TASKS: dict[str, tuple[dict[str, Any], ...]] = {
                 name="run_signup",
                 id="symbol::src/workflow.py::function::run_signup",
             ),
-            evidence=(_evidence("src/workflow.py", 5, role="target"),),
-            permitted=(_range("src/workflow.py", 5, 7),),
+            evidence=(
+                _evidence("src/workflow.py", 5, role="target"),
+                _evidence("src/router.py", 12, role="dependency"),
+            ),
+            permitted=(
+                _range("src/workflow.py", 5, 7),
+                _range("src/router.py", 12, 13),
+                _range("src/service.py", 11, 12),
+            ),
             expected_next_tool="csegraph_graph",
         ),
         _task(
@@ -1113,6 +1132,7 @@ _TASKS: dict[str, tuple[dict[str, Any], ...]] = {
                 _range("tests/test_workflow.py", 4, 5),
                 _range("src/workflow.py", 5, 7),
                 _range("src/user_handlers.py", 4, 5),
+                _range("src/order_handlers.py", 4, 5),
             ),
         ),
         _task(
@@ -1384,6 +1404,7 @@ _TASKS: dict[str, tuple[dict[str, Any], ...]] = {
                 _evidence("tests/router.test.js", 3, role="test"),
             ),
             permitted=(
+                _range("src/accountHandlers.js", 3, 5),
                 _range("src/invoiceHandlers.js", 3, 5),
                 _range("src/models.ts", 9, 15),
                 _range("src/router.js", 4, 11),
@@ -1989,8 +2010,16 @@ _TASKS: dict[str, tuple[dict[str, Any], ...]] = {
                 name="Value.relu",
                 id="symbol::micrograd/engine.py::method::Value.relu",
             ),
-            evidence=(_evidence("micrograd/engine.py", 45, role="target"),),
-            permitted=(_range("micrograd/engine.py", 45, 52),),
+            evidence=(
+                _evidence("micrograd/engine.py", 45, role="target"),
+                _evidence("micrograd/engine.py", 2, role="dependency"),
+                _evidence("micrograd/engine.py", 5, role="dependency"),
+            ),
+            permitted=(
+                _range("micrograd/engine.py", 45, 52),
+                _range("micrograd/engine.py", 2, 2),
+                _range("micrograd/engine.py", 5, 11),
+            ),
         ),
         _task(
             "sandbox/micrograd",
@@ -2112,8 +2141,14 @@ _TASKS: dict[str, tuple[dict[str, Any], ...]] = {
                 name="Flask.full_dispatch_request",
                 id="symbol::src/flask/app.py::method::Flask.full_dispatch_request",
             ),
-            evidence=(_evidence("src/flask/app.py", 992, role="target"),),
-            permitted=(_range("src/flask/app.py", 992, 1019),),
+            evidence=(
+                _evidence("src/flask/app.py", 992, role="target"),
+                _evidence("src/flask/app.py", 966, role="dependency"),
+            ),
+            permitted=(
+                _range("src/flask/app.py", 992, 1019),
+                _range("src/flask/app.py", 966, 990),
+            ),
             expected_next_tool="csegraph_graph",
         ),
         _task(
@@ -2128,8 +2163,22 @@ _TASKS: dict[str, tuple[dict[str, Any], ...]] = {
                 name="Flask.full_dispatch_request",
                 id="symbol::src/flask/app.py::method::Flask.full_dispatch_request",
             ),
-            evidence=(_evidence("src/flask/app.py", 992, role="target"),),
-            permitted=(_range("src/flask/app.py", 992, 1019),),
+            evidence=(
+                _evidence("src/flask/app.py", 992, role="target"),
+                _evidence("src/flask/app.py", 1566, role="caller"),
+                _evidence("src/flask/app.py", 966, role="dependency"),
+                _evidence("src/flask/app.py", 1021, role="dependency"),
+                _evidence("src/flask/app.py", 865, role="dependency"),
+                _evidence("src/flask/app.py", 1366, role="dependency"),
+            ),
+            permitted=(
+                _range("src/flask/app.py", 992, 1019),
+                _range("src/flask/app.py", 1566, 1616),
+                _range("src/flask/app.py", 966, 990),
+                _range("src/flask/app.py", 1021, 1051),
+                _range("src/flask/app.py", 865, 895),
+                _range("src/flask/app.py", 1366, 1392),
+            ),
         ),
         _task(
             "sandbox/flask",
@@ -2274,8 +2323,14 @@ _TASKS: dict[str, tuple[dict[str, Any], ...]] = {
                 name="get_object_or_404",
                 id="symbol::django/shortcuts.py::function::get_object_or_404",
             ),
-            evidence=(_evidence("django/shortcuts.py", 79, role="target"),),
-            permitted=(_range("django/shortcuts.py", 79, 107),),
+            evidence=(
+                _evidence("django/shortcuts.py", 79, role="target"),
+                _evidence("django/shortcuts.py", 66, role="dependency"),
+            ),
+            permitted=(
+                _range("django/shortcuts.py", 79, 107),
+                _range("django/shortcuts.py", 66, 76),
+            ),
             expected_next_tool="csegraph_graph",
         ),
         _task(
@@ -2340,8 +2395,20 @@ _TASKS: dict[str, tuple[dict[str, Any], ...]] = {
                 name="get_object_or_404",
                 id="symbol::django/shortcuts.py::function::get_object_or_404",
             ),
-            evidence=(_evidence("django/shortcuts.py", 79, role="target"),),
-            permitted=(_range("django/shortcuts.py", 79, 107),),
+            evidence=(
+                _evidence("django/shortcuts.py", 79, role="target"),
+                _evidence("django/contrib/flatpages/views.py", 22, role="caller"),
+                _evidence("tests/test_utils/views.py", 8, role="caller"),
+                _evidence("tests/get_object_or_404/tests.py", 88, role="test"),
+                _evidence("tests/get_object_or_404/tests.py", 10, role="test"),
+            ),
+            permitted=(
+                _range("django/shortcuts.py", 79, 107),
+                _range("django/contrib/flatpages/views.py", 22, 45),
+                _range("tests/test_utils/views.py", 8, 10),
+                _range("tests/get_object_or_404/tests.py", 88, 114),
+                _range("tests/get_object_or_404/tests.py", 10, 86),
+            ),
         ),
         _task(
             "sandbox/django",

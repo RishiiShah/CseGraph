@@ -15,7 +15,7 @@ from csegraph._core.index.repository import ProjectIndex
 _IN_CHUNK = 400
 _REFERENCE_CACHE_LIMIT = 512
 # Keyed by (root, path, sha256, language): a content hash makes stale entries unreachable.
-_REFERENCE_CACHE: dict[tuple[str, str, str, str], list[tuple[str, str, str]]] = {}
+_REFERENCE_CACHE: dict[tuple[str, str, str, str], list[tuple[str, str, str, int, bool]]] = {}
 _RELATION_RANK_SQL = """
     CASE relation
         WHEN 'calls' THEN 0
@@ -47,40 +47,68 @@ class ImpactBatch:
         self._index = index
         self._root_dir: str | None = None
         self._name_cache: dict[tuple[str, str], list[str]] = {}
-        self._dispatch_cache: dict[str, list[tuple[str, str, str]]] = {}
+        self._dispatch_cache: dict[str, list[tuple[str, str, str, int, bool]]] = {}
         self._symbol_exists: dict[str, bool] = {}
         self._names: _NameIndex | None = None
+        self.truncated = False
 
     # ------------------------------------------------------------------ edges
-    def adjacent(self, node_ids: Sequence[str], limit: int) -> dict[str, list[dict[str, Any]]]:
+    def adjacent(
+        self, node_ids: Sequence[str], limit: int, *, roles: set[str] | None = None
+    ) -> dict[str, list[dict[str, Any]]]:
         """Impact edges touching each node, same rules as the per-node helper."""
 
         nodes = list(dict.fromkeys(node_ids))
         if not nodes:
             return {}
-        persisted = self._persisted(nodes, limit)
-        occurrences = self._occurrence_edges(nodes)
-        dispatch = self._dispatch_edges(nodes)
+        persisted = self._persisted(nodes, limit, roles)
+        occurrences = (
+            self._occurrence_edges(nodes) if roles is None or "dependency" in roles else {}
+        )
+        dispatch = self._dispatch_edges(nodes) if roles is None or "dependency" in roles else {}
         result: dict[str, list[dict[str, Any]]] = {}
         for node in nodes:
+            indirect = [*occurrences.get(node, []), *dispatch.get(node, [])]
+            if roles is not None:
+                from .adaptive_expansion import _relationship_role
+
+                indirect = [edge for edge in indirect if _relationship_role(edge, node) in roles]
             merged = _dedupe_relationships(
                 [
                     *persisted.get(node, []),
-                    *occurrences.get(node, []),
-                    *dispatch.get(node, []),
+                    *indirect,
                 ]
             )
+            if len(merged) > limit:
+                self.truncated = True
             result[node] = merged[:limit]
         return result
 
-    def _persisted(self, nodes: Sequence[str], limit: int) -> dict[str, list[dict[str, Any]]]:
+    def _persisted(
+        self, nodes: Sequence[str], limit: int, roles: set[str] | None = None
+    ) -> dict[str, list[dict[str, Any]]]:
         grouped: dict[str, list[dict[str, Any]]] = {}
         relations = _placeholders(len(_PERSISTED_RELATIONS))
+        predicates = []
+        if roles is not None:
+            if "dependency" in roles:
+                predicates.append(
+                    "(source = node AND relation NOT IN ('tested_by','decorates')) OR (target = node AND relation = 'decorates')"
+                )
+            if "caller" in roles:
+                predicates.append(
+                    "(target = node AND relation NOT IN ('tested_by','decorates') AND NOT EXISTS (SELECT 1 FROM symbols st WHERE st.id = source AND st.is_test = 1)) OR (source = node AND relation = 'decorates')"
+                )
+            if "test" in roles:
+                predicates.append(
+                    "(source = node AND relation = 'tested_by') OR (target = node AND relation = 'calls' AND EXISTS (SELECT 1 FROM symbols st WHERE st.id = source AND st.is_test = 1))"
+                )
+        predicate = "1" if roles is None else " OR ".join(f"({item})" for item in predicates) or "0"
         for chunk in _chunks(nodes):
             params_nodes = tuple(chunk)
             rows = self._index.conn.execute(
                 f"""
-                SELECT node, source, target, relation, confidence, confidence_tier FROM (
+                SELECT node, source, target, relation, confidence, confidence_tier, rn FROM (
                     SELECT node, source, target, relation, confidence, confidence_tier,
                            ROW_NUMBER() OVER (
                                PARTITION BY node
@@ -99,6 +127,7 @@ class ImpactBatch:
                         WHERE target IN ({_placeholders(len(params_nodes))})
                           AND relation IN ({relations})
                     )
+                    WHERE ({predicate}) AND source <> target
                 )
                 WHERE rn <= ?
                 """,
@@ -107,10 +136,13 @@ class ImpactBatch:
                     *_PERSISTED_RELATIONS,
                     *params_nodes,
                     *_PERSISTED_RELATIONS,
-                    limit,
+                    limit + 1,
                 ),
             ).fetchall()
             for row in rows:
+                if row["rn"] > limit:
+                    self.truncated = True
+                    continue
                 grouped.setdefault(str(row["node"]), []).append(
                     {
                         "source": str(row["source"]),
@@ -134,7 +166,7 @@ class ImpactBatch:
             rows = self._index.conn.execute(
                 f"""
                 SELECT source AS node, relation, name, source_text, source_file_id,
-                       resolution_status, resolution_strategy, candidate_targets
+                       resolution_status, resolution_strategy, candidate_targets, rn
                 FROM (
                     SELECT source, relation, name, source_text, source_file_id,
                            resolution_status, resolution_strategy, candidate_targets,
@@ -150,9 +182,12 @@ class ImpactBatch:
                 WHERE rn <= ?
                 ORDER BY source, rn
                 """,
-                (*chunk, *_OCCURRENCE_RELATIONS, _OCCURRENCE_LIMIT),
+                (*chunk, *_OCCURRENCE_RELATIONS, _OCCURRENCE_LIMIT + 1),
             ).fetchall()
             for row in rows:
+                if row["rn"] > _OCCURRENCE_LIMIT:
+                    self.truncated = True
+                    continue
                 pending.append((str(row["node"]), row))
 
         # Resolve every candidate in one pass; reference lookups are memoized.
@@ -182,8 +217,12 @@ class ImpactBatch:
                 continue
             grouped.setdefault(node, []).append(
                 {
-                    "source": node,
-                    "target": candidates[0],
+                    "source": candidates[0]
+                    if row["relation"] in {"tested_by", "decorates"}
+                    else node,
+                    "target": node
+                    if row["relation"] in {"tested_by", "decorates"}
+                    else candidates[0],
                     "relation": str(row["relation"]),
                     "confidence": 0.65,
                     "confidence_tier": "INFERRED",
@@ -222,10 +261,28 @@ class ImpactBatch:
             references = self._file_references(files[file_id])
             if not references:
                 continue
+            spans = {
+                str(row["id"]): (int(row["start_line"]), int(row["end_line"]))
+                for row in self._index.conn.execute(
+                    "SELECT id, start_line, end_line FROM symbols WHERE file_id = ?", (file_id,)
+                )
+            }
+            # A literal inside a symbol belongs to that symbol; one at module level
+            # (a registry such as HANDLERS = {...}) belongs to every symbol.
+            module_level = [
+                not any(s <= ref[3] <= e for s, e in spans.values()) for ref in references
+            ]
             for node in symbol_ids:
-                for name, relation, evidence in references:
+                start, end = spans.get(node, (0, 0))
+                for (name, relation, evidence, line, bare), shared in zip(
+                    references, module_level, strict=True
+                ):
+                    if not shared and not start <= line <= end:
+                        continue
                     candidates = self._unique_candidates(name, file_id)
                     if len(candidates) != 1 or candidates[0] == node:
+                        continue
+                    if bare and "::method::" in candidates[0]:
                         continue
                     grouped.setdefault(node, []).append(
                         {
@@ -242,7 +299,7 @@ class ImpactBatch:
                     )
         return grouped
 
-    def _file_references(self, row: Any) -> list[tuple[str, str, str]]:
+    def _file_references(self, row: Any) -> list[tuple[str, str, str, int, bool]]:
         file_id = str(row["file_id"])
         if file_id in self._dispatch_cache:
             return self._dispatch_cache[file_id]

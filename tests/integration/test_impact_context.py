@@ -126,9 +126,12 @@ def test_low_budget_reports_missing_target_source(tmp_path: Path):
         )
     )
 
-    assert payload["status"] == "insufficient"
-    assert payload["slices"] == []
-    assert payload["missing"][0]["kind"] == "target_source"
+    # Signature only; the body is reported missing with the budget it needs.
+    assert payload["status"] == "partial"
+    assert [item["code"] for item in payload["slices"]] == ["def large():\n"]
+    missing = payload["missing"][0]
+    assert missing["kind"] == "target_source" and missing["omitted"] == "body"
+    assert payload["next"]["arguments"]["token_budget"] == missing["required_budget"] > 256
 
 
 def test_dispatch_user_task_keeps_order_handlers_ahead_of_user_handlers(tmp_path: Path):
@@ -188,7 +191,7 @@ def test_second_hop_includes_inferred_dispatch_handlers(tmp_path: Path):
         ContextService(db).retrieve(
             ContextRequest(
                 repo=str(repo),
-                task="Trace dependencies of run",
+                task="Trace cascading dependencies of run",
                 target="run",
                 task_kind="review",
                 token_budget=4000,
@@ -246,7 +249,7 @@ def test_two_hop_expansion_shares_relationship_budget(tmp_path: Path):
     index = ProjectIndex(db)
     try:
         target_id = "symbol::app.py::function::run"
-        _, _, relationships = _expand_impact(
+        _, _, relationships, _ = _expand_impact(
             index,
             list(_load_candidate_rows(index, [target_id]).values()),
             target_id,

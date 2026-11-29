@@ -13,7 +13,11 @@ from csegraph._core.core.models import (
     ContextStatus,
 )
 from csegraph._core.index.repository import ProjectIndex
-from csegraph._core.retrieval.adaptive_caps import derive_retrieval_caps
+from csegraph._core.retrieval.adaptive_caps import (
+    HARD_MAX_CANDIDATES,
+    HARD_MAX_SLICES,
+    derive_retrieval_caps,
+)
 from csegraph._core.retrieval.adaptive_discovery import (
     _discover_candidates,
     _load_candidate_rows,
@@ -21,18 +25,22 @@ from csegraph._core.retrieval.adaptive_discovery import (
 )
 from csegraph._core.retrieval.adaptive_expansion import (
     _ambiguous_response,
+    _constructor_context,
     _context_target,
     _expand_impact,
     _finalize_response,
     _line_range,
+    _note_omission,
     _read_symbol_source,
     _required_target_budget,
     _response_within_limits,
+    _signature,
 )
 from csegraph._core.retrieval.adaptive_ranking import (
     _candidate_evidence,
     _evidence_int,
     _prioritize_rows,
+    _requested_context_roles,
     _select_context_rows,
     _slice_key,
     _target_confidence,
@@ -78,8 +86,9 @@ class ContextService:
             revision = index.index_revision()
             tiny_repo = _is_tiny_repo(metadata)
             intent = _infer_intent(request.task, request.task_kind)
-            plan_mode = _plan_mode(request.task, intent)
-            compress_target_source = plan_mode == "impact" and intent != "edit"
+            plan_mode = _plan_mode(request.task, intent, request.target)
+            # Edits and debugging change the target, so they need its whole body.
+            compress_target_source = plan_mode == "impact" and intent not in {"edit", "debug"}
             cache_state = "disabled"
             ranked: list[dict[str, Any]] = []
             exact = False
@@ -108,6 +117,9 @@ class ContextService:
                 metadata=metadata,
                 exact_target=exact,
             )
+            requested_roles = _requested_context_roles(request.task)
+            if requested_roles:
+                caps = replace(caps, slice_limit=HARD_MAX_SLICES)
             confidence, margin = _target_confidence(ranked, exact=exact)
             resolved = bool(
                 ranked
@@ -123,12 +135,24 @@ class ContextService:
             depth = (
                 1 if re.search(r"\b(?:one[- ]hop|1[- ]hop|immediate)\b", request.task, re.I) else 2
             )
+            if requested_roles and not re.search(
+                r"\b(?:cascade|cascading|transitive|recursive)\b", request.task, re.I
+            ):
+                depth = 1
             relationships: list[dict[str, Any]] = []
+            traversal_limited = False
             roles: dict[str, str] = {}
             if target_id:
                 roles[target_id] = "target"
                 if plan_mode in {"impact", "structural"}:
-                    ranked, roles, relationships = _expand_impact(
+                    scope_roles = requested_roles or None
+                    if (
+                        scope_roles
+                        and intent == "edit"
+                        and "only" not in query_tokenizer.tokenize(request.task)
+                    ):
+                        scope_roles = scope_roles | {"test"}
+                    ranked, roles, relationships, traversal_limited = _expand_impact(
                         index,
                         ranked,
                         target_id,
@@ -136,6 +160,7 @@ class ContextService:
                         candidate_limit=caps.candidate_limit,
                         relationship_limit=caps.relationship_limit,
                         depth=depth,
+                        scope_roles=scope_roles,
                     )
             plan: dict[str, Any] = {
                 "ranked_ids": [str(row["id"]) for row in ranked[: caps.candidate_limit]],
@@ -204,14 +229,28 @@ class ContextService:
                     roles=roles,
                     intent=intent,
                     task=request.task,
-                    limit=caps.slice_limit,
+                    limit=HARD_MAX_CANDIDATES if requested_roles else caps.slice_limit,
                 )
+            ordered = _constructor_context(index, ordered, roles, relationships)
+            # Constructor fragments are mandatory companions, not extra logical
+            # relationship choices. They still obey the physical safety ceiling.
+            caps = replace(
+                caps, slice_limit=min(HARD_MAX_SLICES, max(caps.slice_limit, len(ordered)))
+            )
             response = ContextResponse(
                 schema_version=ADAPTIVE_SCHEMA_VERSION,
                 status=ContextStatus.READY,
                 slices=[],
                 warnings=list(freshness.warnings),
             )
+            if len(ordered) > caps.slice_limit:
+                _note_omission(response, "slice_limit", len(ordered) - caps.slice_limit)
+                ordered = ordered[: caps.slice_limit]
+            if traversal_limited or len(relationships) >= caps.relationship_limit:
+                response.status = ContextStatus.PARTIAL
+                response.missing.append(
+                    {"kind": "traversal_limit", "limit": caps.relationship_limit}
+                )
             if _requests_structural_context(request.task, intent):
                 response.next = {
                     "tool": "csegraph_graph",
@@ -297,6 +336,15 @@ class ContextService:
                 response.slices.pop()
                 if str(row["id"]) == target_id and target_slice_required:
                     required = _required_target_budget(response, candidate, request)
+                    # Signature only, so the relationships still fit; the agent
+                    # re-requests the body with `next` when it needs it.
+                    candidate.code = _signature(candidate.code)
+                    response.slices.append(candidate)
+                    if candidate.code and _response_within_limits(response, request):
+                        selected_rows.append(row)
+                        _note_body_omitted(response, candidate, request, required)
+                        continue
+                    response.slices.pop()
                     response.status = ContextStatus.INSUFFICIENT
                     response.missing = [
                         {
@@ -317,6 +365,25 @@ class ContextService:
                         "reason": "The complete target symbol does not fit the current budget.",
                     }
                     break
+                # A requested relationship with nothing shown yet outranks the target
+                # body: keep the target's signature and point `next` at the body.
+                shown = next((item for item in response.slices if item.id == target_id), None)
+                if (
+                    role in requested_roles
+                    and shown is not None
+                    and shown.code.count("\n") > 1
+                    and not any(item.role == role for item in response.slices)
+                ):
+                    required = _required_target_budget(response, candidate, request)
+                    body, shown.code = shown.code, _signature(shown.code)
+                    response.slices.append(candidate)
+                    if _response_within_limits(response, request):
+                        selected_rows.append(row)
+                        _note_body_omitted(response, shown, request, required)
+                        continue
+                    response.slices.pop()
+                    shown.code = body
+                _note_omission(response, "token_budget", 1)
 
             if (
                 response.status == ContextStatus.READY
@@ -336,6 +403,31 @@ class ContextService:
             return response
         finally:
             index.close()
+
+
+def _note_body_omitted(
+    response: ContextResponse, target: ContextSlice, request: ContextRequest, required: int
+) -> None:
+    response.status = ContextStatus.PARTIAL
+    response.missing.append(
+        {
+            "kind": "target_source",
+            "path": target.path,
+            "lines": target.lines,
+            "required_budget": required,
+            "omitted": "body",
+        }
+    )
+    response.next = {
+        "tool": "csegraph_context",
+        "arguments": {
+            "task": request.task,
+            "repo": request.repo,
+            "target": target.id,
+            "token_budget": min(required, 16_384),
+        },
+        "reason": "The complete target symbol does not fit the current budget.",
+    }
 
 
 def _validate_request(request: ContextRequest) -> None:
@@ -431,10 +523,24 @@ def _requests_structural_context(task: str, intent: str) -> bool:
     return bool(tokens & _STRUCTURAL_REQUEST_WORDS)
 
 
-def _plan_mode(task: str, intent: str) -> str:
+def _plan_mode(task: str, intent: str, target: str | None = None) -> str:
+    simple = re.fullmatch(
+        r"\s*(?:explain|show|describe)\s+(?:only\s+)?(?:the\s+)?(?:definition\s+of\s+)?(\S+)\s*",
+        task,
+        re.I,
+    )
+    if intent == "understand" and simple:
+        name = simple.group(1)
+        if (
+            not _requested_context_roles(name)
+            or "_" in name
+            or "." in name
+            or name == (target or "").rsplit("::", 1)[-1]
+        ):
+            return "lexical"
     tokens = set(query_tokenizer.tokenize(task))
     if intent in {"edit", "debug", "review"}:
         return "impact"
-    if tokens & _STRUCTURAL_WORDS:
+    if tokens & _STRUCTURAL_WORDS or _requested_context_roles(task):
         return "structural"
     return "lexical"

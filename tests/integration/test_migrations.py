@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import sqlite3
+import time
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -28,7 +30,7 @@ EXPECTED_TABLES = {
 
 
 def _old_index(path: Path, marker: str = "preserve-me") -> bytes:
-    with sqlite3.connect(path) as conn:
+    with closing(sqlite3.connect(path)) as conn, conn:
         conn.executescript(
             f"""
             CREATE TABLE metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -45,6 +47,29 @@ def _repo(tmp_path: Path) -> Path:
     repo.mkdir()
     (repo / "app.py").write_text("def run():\n    return 1\n", encoding="utf-8")
     return repo
+
+
+@pytest.mark.parametrize("lease_state", ["owned", "other-owner", "missing-table"])
+def test_index_lease_check_closes_connection(tmp_path: Path, monkeypatch, lease_state):
+    from csegraph._core.index import services
+
+    db = tmp_path / "index.db"
+    conn = sqlite3.connect(db)
+    try:
+        if lease_state != "missing-table":
+            conn.execute("CREATE TABLE refresh_leases (repo_root, owner, expires_at)")
+            conn.execute(
+                "INSERT INTO refresh_leases VALUES (?, ?, ?)",
+                ("repo", "owner" if lease_state == "owned" else "other", time.time() + 60),
+            )
+            conn.commit()
+        # Retain the connection so garbage collection cannot hide a leaked handle.
+        monkeypatch.setattr(services.sqlite3, "connect", lambda _path: conn)
+        assert services._target_lease_owned(db, "repo", "owner") == (lease_state == "owned")
+        with pytest.raises(sqlite3.ProgrammingError, match="closed"):
+            conn.execute("SELECT 1")
+    finally:
+        conn.close()
 
 
 def test_old_schema_is_never_migrated(tmp_path: Path):
