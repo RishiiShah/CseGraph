@@ -147,3 +147,41 @@ def test_refresh_file_context_metadata_tracks_trimmed_entries(budget, removed_fo
             file_context[key]
         )
     assert result == original
+
+
+def test_refresh_serialization_keeps_compact_impacted_files_ahead_of_extra_slices():
+    result = RefreshResult(
+        files_indexed=1,
+        symbols_indexed=4,
+        edges_indexed=3,
+        changed_files=["app.py"],
+        impacted_files=["app.py", "caller_a.py", "caller_b.py"],
+        token_budget=256,
+        context=ContextResponse(
+            schema_version="csegraph-context-v5",
+            status=ContextStatus.READY,
+            slices=[
+                ContextSlice(
+                    path="app.py",
+                    lines=[1, 2],
+                    symbol="primary",
+                    role="changed",
+                    code="def primary():\n    return 1\n",
+                ),
+                ContextSlice(
+                    path="app.py",
+                    lines=[10, 400],
+                    symbol="extra_oversized",
+                    role="changed",
+                    code="def extra_oversized():\n" + "    x = 1\n" * 120,
+                ),
+            ],
+        ),
+    )
+
+    payload = to_dict(result)
+
+    assert count_payload_tokens(payload, "o200k_base") <= 256
+    assert payload["impacted_files"] == ["app.py", "caller_a.py", "caller_b.py"]
+    assert payload["context"]["slices"][0]["symbol"] == "primary"
+    assert payload["omitted"]["context.slices"] == 1

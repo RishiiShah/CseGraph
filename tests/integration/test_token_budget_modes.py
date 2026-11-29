@@ -4,6 +4,7 @@ from unittest.mock import patch
 import tiktoken
 
 from csegraph._core.retrieval.token_budget import (
+    _load_encoding,
     count_text_tokens,
     token_estimator,
     token_measurement,
@@ -63,3 +64,14 @@ def test_fallback_estimate_covers_representative_serialized_context():
 
     with patch("csegraph._core.retrieval.token_budget._load_encoding", return_value=None):
         assert count_text_tokens(text, "o200k_base") >= actual
+
+
+def test_load_encoding_falls_back_when_tiktoken_download_fails():
+    _load_encoding.cache_clear()
+    try:
+        with patch("tiktoken.get_encoding", side_effect=OSError("offline")):
+            assert _load_encoding("o200k_base") is None
+            assert token_estimator("o200k_base") == "chars/3 proxy"
+            assert token_measurement("o200k_base") == "estimated"
+    finally:
+        _load_encoding.cache_clear()
