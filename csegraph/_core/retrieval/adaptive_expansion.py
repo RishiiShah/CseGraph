@@ -46,7 +46,8 @@ def _expand_impact(
     candidate_limit: int,
     relationship_limit: int,
     depth: int = 1,
-) -> tuple[list[dict[str, Any]], dict[str, str], list[dict[str, Any]]]:
+    scope_roles: set[str] | None = None,
+) -> tuple[list[dict[str, Any]], dict[str, str], list[dict[str, Any]], bool]:
     """Expand impact both directions, then continue through cascade hops."""
 
     depth = max(1, min(int(depth), 3))
@@ -62,7 +63,10 @@ def _expand_impact(
     batch = ImpactBatch(index)
     for level in range(1, depth + 1):
         next_frontier: list[str] = []
-        adjacency = batch.adjacent(frontier, relationship_limit)
+        traversal_roles = scope_roles
+        if scope_roles is not None and "test" in scope_roles and depth > 1:
+            traversal_roles = scope_roles | {"caller"}
+        adjacency = batch.adjacent(frontier, relationship_limit, roles=traversal_roles)
         bridged_map = batch.bridged(
             _level_other_nodes(adjacency, frontier),
             node_ceiling,
@@ -87,6 +91,11 @@ def _expand_impact(
                     seen_edges.add(edge_key)
                     relationship_rows.append({**edge, "distance": level, "via": node_id})
                 role = _relationship_role(edge, node_id)
+                # Compose roles relative to the original target. A caller of a
+                # dependency (or dependency of a caller) is only related to it.
+                parent_role = roles.get(node_id, "context")
+                if role != "test" and parent_role not in {"target", role}:
+                    role = "related"
                 for candidate in bridged_map.get(other, [other]):
                     distance = level
                     if candidate == target_id:
@@ -123,8 +132,8 @@ def _expand_impact(
     for node_id, row in loaded.items():
         if node_id == target_id:
             continue
-        path = str(row.get("path") or "")
-        if bool(row.get("is_test")) or path.startswith("tests/") or "/tests/" in path:
+        # Trust the parser's symbol classification, not the containing directory.
+        if bool(row.get("is_test")):
             roles[node_id] = "test"
     existing = {str(row["id"]): row for row in ranked}
     base_score = float(ranked[0].get("_score", 0.0)) if ranked else 1.0
@@ -170,7 +179,56 @@ def _expand_impact(
             str(row["path"]),
         ),
     )
-    return _deduplicate_ranked_rows(expanded)[:candidate_limit], roles, relationship_rows
+    return (
+        _deduplicate_ranked_rows(expanded)[:candidate_limit],
+        roles,
+        relationship_rows,
+        batch.truncated or len(distances) >= node_ceiling,
+    )
+
+
+def _constructor_context(
+    index: ProjectIndex,
+    rows: list[dict[str, Any]],
+    roles: dict[str, str],
+    relationships: Sequence[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """A call to a class needs its declaration and constructor, not every method."""
+    called = {str(edge["target"]) for edge in relationships if edge["relation"] == "calls"}
+    present = {str(row["id"]) for row in rows}
+    projected = []
+    for row in rows:
+        node_id = str(row["id"])
+        if (
+            row.get("kind") != "class"
+            or roles.get(node_id) != "dependency"
+            or node_id not in called
+        ):
+            projected.append(row)
+            continue
+        methods = index.conn.execute(
+            "SELECT id, name FROM symbols WHERE parent_id = ?", (node_id,)
+        ).fetchall()
+        constructors = [
+            str(method["id"])
+            for method in methods
+            if str(method["name"]).rsplit(".", 1)[-1] in {"__init__", "constructor"}
+        ]
+        if len(constructors) != 1:
+            projected.append(row)
+            continue
+        constructor = _load_candidate_rows(index, constructors).get(constructors[0])
+        if constructor is None:
+            projected.append(row)
+            continue
+        projected.append({**row, "end_line": row["start_line"]})
+        if constructors[0] not in present:
+            constructor.update({key: value for key, value in row.items() if key.startswith("_")})
+            constructor["_rank_reasons"] = ["constructor of called class"]
+            roles[constructors[0]] = "dependency"
+            projected.append(constructor)
+            present.add(constructors[0])
+    return projected
 
 
 def _level_other_nodes(
@@ -193,8 +251,12 @@ def _literal_references_in_file(
     root_dir: str,
     rel_path: str,
     language: str,
-) -> list[tuple[str, str, str]]:
-    """Literal dispatch and registration references in one file, parsed once."""
+) -> list[tuple[str, str, str, int, bool]]:
+    """Literal dispatch and registration references in one file, parsed once.
+
+    Each entry is (name, relation, evidence, line, bare). ``bare`` marks a plain
+    identifier, which can name a function or class but never a method.
+    """
 
     try:
         source = (
@@ -207,7 +269,7 @@ def _literal_references_in_file(
     if not source:
         return []
 
-    references: list[tuple[str, str, str]] = []
+    references: list[tuple[str, str, str, int, bool]] = []
     if language.lower() == "python":
         try:
             tree = ast.parse(textwrap.dedent(source))
@@ -228,30 +290,49 @@ def _literal_references_in_file(
                             call.args[1].value,
                             "dispatches",
                             f'getattr(..., "{call.args[1].value}")',
+                            node.lineno,
+                            False,
                         )
                     )
             if isinstance(node, ast.Call) and isinstance(node.func, ast.Subscript):
                 literal_key = _literal_string(node.func.slice)
                 if literal_key:
-                    references.append((literal_key, "dispatches", f'...["{literal_key}"](...)'))
+                    references.append(
+                        (
+                            literal_key,
+                            "dispatches",
+                            f'...["{literal_key}"](...)',
+                            node.lineno,
+                            False,
+                        )
+                    )
             if isinstance(node, ast.Dict):
                 for dict_key, dict_value in zip(node.keys, node.values, strict=True):
                     if not (isinstance(dict_key, ast.Constant) and isinstance(dict_key.value, str)):
                         continue
                     symbol_name = _ast_symbol_name(dict_value)
                     if symbol_name:
-                        references.append((symbol_name, "registers", dict_key.value))
+                        references.append(
+                            (
+                                symbol_name,
+                                "registers",
+                                dict_key.value,
+                                dict_value.lineno,
+                                isinstance(dict_value, ast.Name),
+                            )
+                        )
     else:
-        for body in re.findall(
+        for body in re.finditer(
             r"(?:const|let|var)\s+\w+\s*=\s*\{(.*?)\}\s*;",
             source,
             flags=re.DOTALL,
         ):
-            for key, symbol_name in re.findall(
+            for entry in re.finditer(
                 r"([A-Za-z_$][\w$]*)\s*:\s*([A-Za-z_$][\w$]*)",
-                body,
+                body.group(1),
             ):
-                references.append((symbol_name, "registers", key))
+                line = source.count("\n", 0, body.start(1) + entry.start()) + 1
+                references.append((entry.group(2), "registers", entry.group(1), line, True))
     return references
 
 
@@ -338,7 +419,7 @@ def _relationship_role(edge: dict[str, Any], target_id: str) -> str:
     source = str(edge.get("source") or "")
     target = str(edge.get("target") or "")
     if relation == "tested_by":
-        return "test"
+        return "test" if source == target_id else "dependency"
     if relation in {"calls", "dispatches", "registers", "inherits"}:
         return "dependency" if source == target_id else "caller"
     if relation == "decorates":
@@ -403,6 +484,15 @@ def _response_within_limits(response: ContextResponse, request: ContextRequest) 
     return _content_response_tokens(response) <= request.token_budget
 
 
+def _signature(code: str) -> str:
+    """Header lines up to the one that opens the body (`:` or `{`), at most 8."""
+    lines = code.splitlines()[:8]
+    for end, line in enumerate(lines):
+        if line.rstrip().endswith((":", "{")):
+            return "\n".join(lines[: end + 1]) + "\n"
+    return lines[0] + "\n" if lines else ""
+
+
 def _required_target_budget(
     response: ContextResponse,
     target_slice: ContextSlice,
@@ -427,6 +517,16 @@ def _content_response_tokens(response: ContextResponse) -> int:
     payload = _response_payload_without_self_count(response)
     payload.pop("diagnostics", None)
     return count_payload_tokens(payload, DEFAULT_ENCODING)
+
+
+def _note_omission(response: ContextResponse, kind: str, count: int) -> None:
+    if response.status == ContextStatus.READY:
+        response.status = ContextStatus.PARTIAL
+    existing = next((item for item in response.missing if item.get("kind") == kind), None)
+    if existing is None:
+        response.missing.append({"kind": kind, "omitted": count})
+    else:
+        existing["omitted"] = int(existing.get("omitted", 0)) + count
 
 
 def _finalize_response(
@@ -460,14 +560,23 @@ def _finalize_response(
             continue
         if len(response.slices) > 1:
             response.slices.pop()
+            _note_omission(response, "response_budget", 1)
             continue
         if response.next is not None:
             response.next = None
             continue
-        if response.missing and any(len(item) > 1 for item in response.missing):
+        if response.missing and any(set(item) - {"kind", "omitted"} for item in response.missing):
             response.missing = [
-                {"kind": str(item.get("kind") or "response_budget")} for item in response.missing
+                {key: value for key, value in item.items() if key in {"kind", "omitted"}}
+                for item in response.missing
             ]
+            continue
+        last = response.slices[0] if response.slices else None
+        if last is not None and last.role == "target" and last.code != _signature(last.code):
+            # Keep the target's identity and signature rather than return nothing.
+            last.code = _signature(last.code)
+            response.status = ContextStatus.PARTIAL
+            response.missing.append({"kind": "target_source", "omitted": "body"})
             continue
         if response.slices:
             response.slices.clear()

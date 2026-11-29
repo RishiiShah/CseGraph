@@ -265,6 +265,28 @@ def _resolve_call_target(
     if len(bound) > 1:
         return _TargetResolution(None, "ambiguous", "explicit_import", bound)
 
+    namespace, separator, member = symbol.partition(".")
+    if separator and "." not in member:
+        members = tuple(
+            sorted(
+                {
+                    node_id
+                    for binding in bindings_by_local.get(namespace, [])
+                    if binding.binding_kind in {"module", "namespace"}
+                    for node_id in _candidates_in_file(
+                        member, binding.resolved_file_id, symbol_by_name, node_to_file_node
+                    )
+                }
+            )
+        )
+        if members:
+            return _TargetResolution(
+                members[0] if len(members) == 1 else None,
+                "resolved" if len(members) == 1 else "ambiguous",
+                "module_member",
+                members,
+            )
+
     status = "ambiguous" if len(candidates) > 1 else "unresolved"
     return _TargetResolution(None, status, "unbound_name", tuple(candidates))
 

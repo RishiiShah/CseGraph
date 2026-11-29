@@ -12,6 +12,30 @@ from tools.benchmarks.models import (
 from tools.benchmarks.reporting import _evaluate_v2_result, _summary
 
 
+def test_source_spanning_unrelated_lines_cannot_get_perfect_joint_success():
+    task = AdaptiveBenchmarkTask(
+        id="span",
+        repo="fixture",
+        commit="0" * 40,
+        category="definition",
+        task="Show run",
+        expected_target=BenchmarkTargetExpectation("app.py", 1, name="run"),
+        required_evidence=(BenchmarkEvidenceExpectation("app.py", 1, role="target"),),
+        permitted_ranges=(BenchmarkPermittedRange("app.py", 1, 2),),
+    )
+    result = {
+        "status": "ready",
+        "target": {"name": "run", "path": "app.py", "lines": [1, 2]},
+        "slices": [{"path": "app.py", "lines": [1, 62], "role": "target"}],
+        "tokens": 600,
+        "budget": 800,
+    }
+    evaluation = _evaluate_v2_result(task, result, adaptive=True)
+    assert evaluation["slice_overlap_precision"] == 1.0
+    assert evaluation["span_precision"] == 2 / 62
+    assert not evaluation["success"]
+
+
 def test_joint_success_checks_roles_continuation_and_budget():
     task = AdaptiveBenchmarkTask(
         id="test",

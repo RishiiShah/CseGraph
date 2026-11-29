@@ -58,7 +58,7 @@ from tools.benchmarks.workspace import (
     prepare_benchmark_repository,
 )
 
-REPORT_SCHEMA_VERSION = "csegraph-adaptive-retrieval-report-v5"
+REPORT_SCHEMA_VERSION = "csegraph-adaptive-retrieval-report-v6"
 RUNNER_VERSION = "3.0"
 
 
@@ -497,6 +497,7 @@ def _measure_pair(
             "paths": sorted({item.path for item in adaptive.slices}),
             "target": adaptive_target,
             "candidates": adaptive_payload.get("candidates", []),
+            "missing": adaptive_payload.get("missing", []),
             "slices": adaptive_payload.get("slices", []),
             "next": adaptive_payload.get("next"),
         },

@@ -1,9 +1,9 @@
 import json
 import os
 import re
-import site
 import subprocess
 import sys
+import sysconfig
 from pathlib import Path
 
 try:
@@ -50,12 +50,12 @@ def _create_test_venv(path: Path) -> None:
                     / ("python.exe" if sys.platform.startswith("win") else "python")
                 ),
                 "-c",
-                "import site; print(site.getsitepackages()[0])",
+                "import sysconfig; print(sysconfig.get_path('purelib'))",
             ],
             text=True,
         ).strip()
     )
-    parent_site_packages = Path(site.getsitepackages()[0])
+    parent_site_packages = Path(sysconfig.get_path("purelib"))
     excluded_prefixes = (
         "pip",
         "csegraph",
@@ -69,7 +69,7 @@ def _create_test_venv(path: Path) -> None:
         target = child_site_packages / entry.name
         if target.exists():
             continue
-        target.symlink_to(entry)
+        target.symlink_to(entry, target_is_directory=entry.is_dir())
 
 
 def test_one_distribution_package_layout_and_versions():

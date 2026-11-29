@@ -68,7 +68,7 @@ TOOLS: list[Tool] = [
     Tool(
         name="csegraph_context",
         description=(
-            "Primary retrieval. File contract v6 returns code, outlines, and references "
+            "Primary retrieval. File contract v6 groups task-selected code and outlines by file "
             "within a token budget. Use contract=symbol for legacy v5."
         ),
         inputSchema={

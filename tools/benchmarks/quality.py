@@ -142,6 +142,14 @@ def corpus_completeness(corpus: AdaptiveBenchmarkCorpus) -> dict[str, Any]:
                 not expected_result_present
                 or not task.permitted_ranges
                 or (task.expected_status == "ready" and not task.required_evidence)
+                or any(
+                    not any(
+                        permitted.path == evidence.path
+                        and permitted.start_line <= evidence.line <= permitted.end_line
+                        for permitted in task.permitted_ranges
+                    )
+                    for evidence in task.required_evidence
+                )
             ):
                 invalid_tasks.append(task.id)
                 continue

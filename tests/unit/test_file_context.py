@@ -60,6 +60,21 @@ def test_file_context_source_mode_never_excludes_code(tmp_path: Path):
     assert all(item["form"] != "code" and "code" not in item for item in payload["files"])
 
 
+def test_minimum_file_budget_keeps_required_source_before_redundant_outline(tmp_path: Path):
+    repo, db = _project(tmp_path)
+    payload = FileContextService(db).retrieve(
+        ContextRequest(
+            task="Show only the definition of helper",
+            repo=str(repo),
+            target="helper",
+            token_budget=256,
+        )
+    )
+    assert payload["status"] == "ready"
+    assert "return 1" in payload["target"]["code"]
+    assert count_payload_tokens(payload, DEFAULT_ENCODING) <= 256
+
+
 def test_reference_fanout_cap_reports_count_by_distance(tmp_path: Path):
     repo, db = _project(tmp_path)
     index = ProjectIndex(db)
@@ -137,7 +152,7 @@ def test_file_context_compacts_many_omissions(tmp_path: Path):
     db = str(repo / ".csegraph" / "index.db")
     IndexService(db).index(repo)
     payload = FileContextService(db).retrieve(
-        ContextRequest(task="Edit helper", repo=str(repo), target="helper", token_budget=256)
+        ContextRequest(task="Edit base.py", repo=str(repo), target="base.py", token_budget=256)
     )
     assert count_payload_tokens(payload, DEFAULT_ENCODING) <= 256
     assert payload["tokens"] == count_payload_tokens(payload, DEFAULT_ENCODING)

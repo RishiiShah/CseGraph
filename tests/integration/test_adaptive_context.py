@@ -77,6 +77,14 @@ def test_diagnostics_do_not_reject_content_that_fits_the_budget(tmp_path: Path):
     assert payload["slices"][0]["symbol"] == "greet"
 
 
+def test_simple_definition_names_do_not_override_relationship_requests():
+    from csegraph._core.retrieval.adaptive import _plan_mode
+
+    assert _plan_mode("Explain callers", "understand", "greet") == "structural"
+    assert _plan_mode("Explain callers", "understand", "callers") == "lexical"
+    assert _plan_mode("Explain test_value", "understand", "test_value") == "lexical"
+
+
 def test_retrieval_caps_scale_with_task_shape_and_repository_size():
     definition = derive_retrieval_caps(
         ContextRequest(task="Explain greet", target="greet", token_budget=800),
