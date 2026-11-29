@@ -178,8 +178,9 @@ class FileContextService:
             "candidates": candidates or [],
             "warnings": warnings or [],
             "next": next_action,
-            "timings_ms": {"total": round((time.perf_counter() - started) * 1000.0, 2)},
         }
+        if request.diagnostic:
+            payload["timings_ms"] = {"total": round((time.perf_counter() - started) * 1000.0, 2)}
         if body.get("missing"):
             payload["missing"] = body["missing"]
         _fit_envelope(payload, budget)

@@ -37,6 +37,11 @@ def git_untracked_paths(
     return _run_git_paths(repo_path, *args)
 
 
+def git_dirty_tracked_paths(repo_path: str) -> Optional[set[str]]:
+    """Return tracked paths whose working tree or staged content differs from HEAD."""
+    return _run_git_paths(repo_path, "diff", "--name-only", "--no-renames", "-z", "HEAD", "--")
+
+
 def _run_git(repo_path: str, *args: str) -> Optional[str]:
     try:
         result = subprocess.run(

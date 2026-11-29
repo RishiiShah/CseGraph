@@ -242,6 +242,38 @@ def test_old_name_removed():
     assert not hasattr(utils, "make_str")
 """,
         },
+        "join-options-count": {
+            "source": SANDBOX / "click",
+            "prompt": (
+                "Change click.formatting.join_options to return a 3-tuple "
+                "(formatted, any_prefix_is_slash, count) where count is the number of joined "
+                "options, and update every caller across the codebase to unpack it while keeping "
+                "existing behavior."
+            ),
+            "seed": _noop,
+            "test_hint": CLICK_HINT,
+            "hidden_path": "tests/hidden_check.py",
+            "hidden_cmd": CLICK_HIDDEN,
+            "own_cmd": CLICK_OWN,
+            "hidden": """import click
+from click.formatting import join_options
+from click.testing import CliRunner
+
+
+def test_join_options_returns_count():
+    assert join_options(["--verbose", "-v"]) == ("-v, --verbose", False, 2)
+
+
+def test_cli_help_still_works():
+    @click.command()
+    @click.option("-n", "--name")
+    def cmd(name):
+        pass
+
+    res = CliRunner().invoke(cmd, ["--help"])
+    assert res.exit_code == 0 and "-n, --name" in res.output
+""",
+        },
     },
 }
 

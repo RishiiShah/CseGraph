@@ -29,7 +29,9 @@ def corpus_quality(corpus: AdaptiveBenchmarkCorpus) -> dict[str, Any]:
         any(evidence.path.startswith(("test/", "tests/")) for evidence in task.required_evidence)
         for task in tasks
     )
-    insufficient_budget_count = sum(task.expected_status == "insufficient" for task in tasks)
+    insufficient_budget_count = sum(
+        task.expected_status in {"partial", "insufficient"} for task in tasks
+    )
     relationship_evidence_count = sum(
         evidence.role not in {None, "target"}
         for task in tasks

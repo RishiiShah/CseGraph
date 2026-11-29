@@ -33,7 +33,7 @@ from csegraph._core.index.refresh_plan import (
 from csegraph._core.index.repository import ProjectIndex
 from csegraph._core.languages.registry import UnsupportedLanguageError, registry
 from csegraph._core.languages.types import ParsedFile
-from csegraph._core.repo_state import git_untracked_paths
+from csegraph._core.repo_state import git_dirty_tracked_paths, git_untracked_paths
 from csegraph._core.retrieval.file_graph import (
     FILE_CONTEXT_SCHEMA,
     file_impact,
@@ -81,11 +81,10 @@ class IndexService:
             )
         timings_ms["discover_parse"] = _elapsed_ms(start)
         untracked = git_untracked_paths(repo_root)
-        indexed_untracked = (
-            sorted({parsed.rel_path for parsed in parsed_files} & untracked)
-            if untracked is not None
-            else None
-        )
+        indexed_paths = {parsed.rel_path for parsed in parsed_files}
+        indexed_untracked = sorted(indexed_paths & untracked) if untracked is not None else None
+        dirty_tracked = git_dirty_tracked_paths(repo_root)
+        dirty_indexed = sorted(indexed_paths & dirty_tracked) if dirty_tracked is not None else None
         symbol_count = sum(len(parsed.symbols) for parsed in parsed_files)
         warnings = _untracked_only_warnings(parsed_files, untracked)
 
@@ -106,6 +105,7 @@ class IndexService:
                     repo_root,
                     include_roots=include_prefixes,
                     indexed_untracked_paths=indexed_untracked,
+                    dirty_indexed_paths=dirty_indexed,
                     file_count=len(parsed_files),
                     symbol_count=symbol_count,
                 )
@@ -421,10 +421,20 @@ class RefreshService:
                 symbol_count = int(
                     index.conn.execute("SELECT COUNT(*) AS c FROM symbols").fetchone()["c"]
                 )
+                dirty_tracked = git_dirty_tracked_paths(str(repo_root))
+                dirty_indexed = (
+                    sorted(
+                        {str(row["path"]) for row in index.conn.execute("SELECT path FROM files")}
+                        & dirty_tracked
+                    )
+                    if dirty_tracked is not None
+                    else None
+                )
                 index.set_metadata(
                     str(repo_root),
                     include_roots=include_prefixes,
                     indexed_untracked_paths=indexed_untracked_paths,
+                    dirty_indexed_paths=dirty_indexed,
                     file_count=file_count,
                     symbol_count=symbol_count,
                 )

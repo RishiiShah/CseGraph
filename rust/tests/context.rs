@@ -450,3 +450,32 @@ fn file_contract_returns_candidates_for_ambiguous_fts_matches() {
     assert_eq!(result["target"]["id"], result["candidates"][0]["id"]);
     assert_eq!(result["candidates"].as_array().unwrap().len(), 2);
 }
+
+#[test]
+fn file_contract_degrades_oversized_file_to_outline_and_marks_partial() {
+    let repo = Repo::new();
+    let big_body = (0..15)
+        .map(|i| {
+            let body = (0..10)
+                .map(|j| format!("    v_{j} = 'payload_{i}_{j}'"))
+                .collect::<Vec<_>>()
+                .join("\n");
+            format!("def fn_{i}():\n{body}\n    return v_0\n")
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    fs::write(repo.0.join("big.py"), big_body).unwrap();
+    build_index(&repo.0).unwrap();
+    let outlined = file_context(&repo.0, "Inspect big", Some("big.py"), 2000, true).unwrap();
+    assert_eq!(outlined["status"], "partial");
+    let files = outlined["files"].as_array().unwrap();
+    assert!(!files.is_empty());
+    assert_eq!(files[0]["path"], "big.py");
+    assert_eq!(files[0]["form"], "outline");
+    assert!(!files[0]["outline"].as_array().unwrap().is_empty());
+
+    let ref_only = file_context(&repo.0, "Inspect big", Some("big.py"), 400, true).unwrap();
+    assert_eq!(ref_only["status"], "partial");
+    assert!(ref_only["files"].as_array().unwrap().is_empty());
+    assert!(!ref_only["references"].as_array().unwrap().is_empty());
+}

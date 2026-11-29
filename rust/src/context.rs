@@ -541,10 +541,63 @@ pub fn file_context(
                 .push(json!("task"));
         } else if !value["target"]["code"].is_null() {
             value["target"]["code"] = Value::Null;
+            if value["metadata_omitted"].is_null() {
+                value["metadata_omitted"] = json!([]);
+            }
             value["metadata_omitted"]
                 .as_array_mut()
                 .unwrap()
                 .push(json!("target.code"));
+        } else if let Some(pos) = value["files"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .rposition(|f| f["form"] == "code")
+        {
+            let hit_path = value["files"][pos]["path"]
+                .as_str()
+                .unwrap_or("")
+                .to_owned();
+            let outline = outlines
+                .query_map([&hit_path], |row| {
+                    Ok(json!({"kind":row.get::<_,String>(0)?,"name":row.get::<_,String>(1)?,"lines":[row.get::<_,u64>(2)?,row.get::<_,u64>(3)?],"signature":row.get::<_,String>(1)?}))
+                })
+                .map_err(io::Error::other)?
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(io::Error::other)?;
+            if !outline.is_empty() {
+                let total: usize = outline_count
+                    .query_row([&hit_path], |row| row.get(0))
+                    .map_err(io::Error::other)?;
+                let entry = value["files"][pos].as_object_mut().unwrap();
+                entry.remove("code");
+                entry.insert("form".to_owned(), json!("outline"));
+                entry.insert("outline".to_owned(), json!(outline));
+                if total > OUTLINE_CAP {
+                    entry.insert("outline_omitted".to_owned(), json!(total - OUTLINE_CAP));
+                }
+                if value["metadata_omitted"].is_null() {
+                    value["metadata_omitted"] = json!([]);
+                }
+                let omitted_meta = value["metadata_omitted"].as_array_mut().unwrap();
+                if !omitted_meta.iter().any(|item| item == "files.code") {
+                    omitted_meta.push(json!("files.code"));
+                }
+                if value["status"] == "ready" {
+                    value["status"] = json!("partial");
+                }
+            } else {
+                let file = value["files"].as_array_mut().unwrap().remove(pos);
+                let role = file["role"].as_str().unwrap_or("related");
+                let distance = file["distance"].as_u64().unwrap_or(0);
+                value["references"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(json!(format!("{hit_path} {role} {distance}")));
+                if value["status"] == "ready" {
+                    value["status"] = json!("partial");
+                }
+            }
         } else if let Some(file) = value["files"].as_array_mut().unwrap().pop() {
             let path = file["path"].as_str().unwrap_or("");
             let role = file["role"].as_str().unwrap_or("related");
@@ -569,6 +622,9 @@ pub fn file_context(
                 .as_array_mut()
                 .unwrap()
                 .push(json!(format!("{path} {role} {distance}{}", relations)));
+            if value["status"] == "ready" {
+                value["status"] = json!("partial");
+            }
         } else if !value["references"].as_array().unwrap().is_empty() {
             // Largest reference prefix that fits, found by binary search: one tokenizer
             // pass per probe instead of one per dropped reference.
