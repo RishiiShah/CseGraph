@@ -19,7 +19,12 @@
 - [ ] Match file and symbol retrieval contracts, token budgets, and freshness.
   - [x] Return an experimental v6-shaped file context with budget accounting.
   - [ ] Match Python v6 semantics, ranking, coverage, and symbol contract. (post-experimental)
-- [ ] Verify indexing and refresh preserve data and expose incomplete results.
+    Known gaps (123 `context` queries on `benchmarks/fixtures/`, file contract):
+    - Status, target, and candidates match; native never omits a file Python returns.
+    - Native returns 7-10 files per target; Python returns the target plus direct relations only (108/123 queries).
+    - Native ignores task kind: inspect, caller, and test tasks return the same files.
+    - Native labels some symbol calls as `imports` where Python reports `calls` (54 files).
+- [x] Verify indexing and refresh preserve data and expose incomplete results.
 - [ ] Package standalone binaries for supported platforms through npm.
   - [x] Generate launcher and host-specific packages with offline local install tests.
   - [x] Define a six-target artifact workflow with metadata and binary architecture validation.
@@ -27,4 +32,5 @@
 - [ ] Run parity, agent, performance, and Python-free installation tests. (perf and agent tests post-experimental)
 - [ ] Add CI coverage for Rust and npm, then update documentation.
   - [x] Define Rust and npm tests on Linux and macOS, and a Windows npm smoke job.
-  - [ ] Verify CI and supported-target builds on hosted runners.
+  - [x] Verify CI on hosted runners (Rust on Linux and macOS, npm on Windows).
+  - [ ] Verify supported-target builds: `native-artifacts.yml` is dispatch-only and runs after merge to the default branch.
