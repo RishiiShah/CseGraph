@@ -1,5 +1,6 @@
 from csegraph._cli.renderer import (
     render_context_markdown,
+    render_file_context_markdown,
     render_index_summary,
     render_install_summary,
     render_refresh_summary,
@@ -57,4 +58,27 @@ def test_render_install_summary_shows_next_steps():
         {"installed": [{}], "skipped": [], "next_steps": ["Restart the client."]}
     )
     assert "1 configured" in output
-    assert "Restart the client." in output
+    assert "Restart client." in output
+
+
+def test_render_file_context_markdown_ambiguous_shows_candidates_and_retry():
+    output = render_file_context_markdown(
+        {
+            "schema_version": "csegraph-context-v6",
+            "status": "ambiguous",
+            "tokens": 90,
+            "token_budget": 2000,
+            "target": None,
+            "candidates": [{"id": "symbol::a.py::function::run", "path": "a.py"}],
+            "files": [],
+            "next": {
+                "tool": "csegraph_context",
+                "arguments": {"contract": "file"},
+                "reason": "Retry with one candidate ID as target.",
+            },
+        }
+    )
+    assert "Target:" not in output
+    assert "- Candidate `symbol::a.py::function::run` in `a.py`" in output
+    assert "## Next" in output
+    assert '- Arguments: `{"contract": "file"}`' in output

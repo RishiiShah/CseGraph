@@ -11,6 +11,8 @@ def read_source_lines(
     file_path: str,
     start_line: int,
     end_line: int,
+    *,
+    max_chars: int | None = None,
 ) -> Optional[str]:
     """Read lines [start_line, end_line] (1-based, inclusive) from a file.
 
@@ -23,11 +25,23 @@ def read_source_lines(
         raise ValueError(f"Path escapes repo root: {file_path!r} resolves to {resolved}")
     if not resolved.is_file():
         return None
+    if max_chars is not None and max_chars < 1:
+        raise ValueError("max_chars must be positive")
+    lines: list[str] = []
+    size = 0
     try:
         with open(resolved, encoding="utf-8", newline="") as fh:
-            lines = fh.readlines()
+            for number in range(1, max(0, end_line) + 1):
+                line = fh.readline(max_chars + 1 if max_chars is not None else -1)
+                if not line:
+                    break
+                if max_chars is not None and len(line) > max_chars:
+                    raise OverflowError("source line exceeds max_chars")
+                if number >= max(1, start_line):
+                    size += len(line)
+                    if max_chars is not None and size > max_chars:
+                        raise OverflowError("source range exceeds max_chars")
+                    lines.append(line)
     except OSError:
         return None
-    start = max(0, start_line - 1)
-    end = min(len(lines), end_line)
-    return "".join(lines[start:end])
+    return "".join(lines)

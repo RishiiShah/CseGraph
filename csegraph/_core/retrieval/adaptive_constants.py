@@ -2,8 +2,8 @@ from __future__ import annotations
 
 ADAPTIVE_SCHEMA_VERSION = "csegraph-context-v5"
 ADAPTIVE_ENGINE_VERSION = "adaptive-v2"
-TARGET_CONFIDENCE_THRESHOLD = 0.75
-TARGET_MARGIN_THRESHOLD = 0.15
+TARGET_CONFIDENCE_THRESHOLD = 0.65
+TARGET_MARGIN_THRESHOLD = 0.08
 TINY_REPO_FILE_LIMIT = 100
 TINY_REPO_SYMBOL_LIMIT = 1000
 _IMPACT_RELATIONS = {
@@ -62,4 +62,16 @@ _STRUCTURAL_WORDS = {
     "impact",
     "path",
     "structure",
+}
+# Requests that ask for relationships even when the wording is not a graph term.
+# They still get the graph continuation; slice planning stays lexical so an exact
+# target is not expanded into unrequested slices.
+_STRUCTURAL_REQUEST_WORDS = _STRUCTURAL_WORDS | {
+    "configuration",
+    "control",
+    "dispatch",
+    "flow",
+    "pipeline",
+    "registration",
+    "routing",
 }

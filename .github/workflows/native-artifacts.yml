@@ -1,0 +1,109 @@
+name: Native npm artifacts
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-x64
+            runner: ubuntu-22.04
+            os: linux
+            arch: x64
+            target: x86_64-unknown-linux-gnu
+            extension: ""
+          - platform: linux-arm64
+            runner: ubuntu-22.04-arm
+            os: linux
+            arch: arm64
+            target: aarch64-unknown-linux-gnu
+            extension: ""
+          - platform: darwin-x64
+            runner: macos-15-intel
+            os: darwin
+            arch: x64
+            target: x86_64-apple-darwin
+            extension: ""
+          - platform: darwin-arm64
+            runner: macos-15
+            os: darwin
+            arch: arm64
+            target: aarch64-apple-darwin
+            extension: ""
+          - platform: win32-x64
+            runner: windows-2022
+            os: win32
+            arch: x64
+            target: x86_64-pc-windows-msvc
+            extension: .exe
+          - platform: win32-arm64
+            runner: windows-11-arm
+            os: win32
+            arch: arm64
+            target: aarch64-pc-windows-msvc
+            extension: .exe
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+          architecture: ${{ matrix.arch }}
+      - name: Verify host platform
+        run: node -e "if (process.platform !== process.env.EXPECTED_OS || process.arch !== process.env.EXPECTED_ARCH) process.exit(1)"
+        env:
+          EXPECTED_OS: ${{ matrix.os }}
+          EXPECTED_ARCH: ${{ matrix.arch }}
+      - name: Build standalone binary
+        run: cargo build --release --manifest-path rust/Cargo.toml --locked --target ${{ matrix.target }}
+      - name: Test local npm install
+        run: node --test npm/pack.test.mjs
+        env:
+          CSEGRAPH_TEST_BINARY: ${{ github.workspace }}/rust/target/${{ matrix.target }}/release/csegraph-native${{ matrix.extension }}
+      - name: Create npm tarballs
+        shell: bash
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/native-dist"
+          node npm/pack.mjs "$CSEGRAPH_TEST_BINARY" "$GITHUB_WORKSPACE/native-dist"
+        env:
+          CSEGRAPH_TEST_BINARY: ${{ github.workspace }}/rust/target/${{ matrix.target }}/release/csegraph-native${{ matrix.extension }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-${{ matrix.platform }}
+          path: native-dist/*.tgz
+          if-no-files-found: error
+          retention-days: 7
+
+  assemble:
+    name: Verify and assemble npm tarballs
+    needs: build
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+      - name: Test assembly validation
+        run: node --test npm/assemble.test.mjs
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: native-*
+          path: downloaded
+      - name: Verify packages and create checksums
+        run: node npm/assemble.mjs downloaded assembled
+      - uses: actions/upload-artifact@v4
+        with:
+          name: csegraph-native-npm
+          path: assembled/
+          if-no-files-found: error
+          retention-days: 7

@@ -69,6 +69,14 @@ def _build_parser() -> argparse.ArgumentParser:
     _add_repo(refresh, positional=True)
     refresh.add_argument("--exclude", action="append", default=None, metavar="PATTERN")
     refresh.add_argument("--include-root", action="append", default=None, metavar="PATH")
+    refresh.add_argument("--task", default=None, help="Task used to prioritize pushed context.")
+    refresh.add_argument(
+        "--token-budget",
+        type=int,
+        default=1600,
+        metavar="N",
+        help="Maximum tokens for the complete JSON refresh response.",
+    )
     _add_json(refresh)
 
     context = subparsers.add_parser("context", help="Retrieve compact adaptive context.")
@@ -80,7 +88,18 @@ def _build_parser() -> argparse.ArgumentParser:
         choices=("auto", "edit", "understand", "review", "test-impact"),
         default="auto",
     )
-    context.add_argument("--token-budget", type=int, default=800)
+    context.add_argument(
+        "--contract",
+        choices=("file", "symbol"),
+        default="file",
+        help="file: task-selected context grouped by file (v6, default). symbol: symbol slices (v5).",
+    )
+    context.add_argument(
+        "--token-budget",
+        type=int,
+        default=None,
+        help="Whole-response token budget. Default: 2000 for file, 800 for symbol.",
+    )
     context.add_argument(
         "--source-mode",
         choices=("auto", "always", "never"),
@@ -125,6 +144,13 @@ def _build_parser() -> argparse.ArgumentParser:
     install.add_argument("--command", dest="server_command", default="csegraph")
     install.add_argument("--dry-run", action="store_true")
     install.add_argument("--no-verify", dest="verify", action="store_false", default=True)
+    install.add_argument(
+        "--no-gitignore",
+        dest="gitignore",
+        action="store_false",
+        default=None,
+        help="Do not add setup files to .gitignore (share them with your team).",
+    )
     _add_json(install)
 
     serve = subparsers.add_parser("serve", help="Start the MCP stdio server.")
@@ -169,29 +195,38 @@ def _dispatch(args: argparse.Namespace) -> Any:
         if args.exclude is None and args.include_root is None:
             from csegraph._core.retrieval.freshness import FreshnessCoordinator
 
-            return FreshnessCoordinator(db_path).explicit_refresh(repo)
+            return FreshnessCoordinator(db_path).explicit_refresh(
+                repo,
+                task=args.task,
+                token_budget=args.token_budget,
+            )
 
         from csegraph._core.index.services import RefreshService
 
         return RefreshService(db_path).refresh(
             exclude_patterns=args.exclude,
             include_roots=args.include_root,
+            task=args.task,
+            context_token_budget=args.token_budget,
         )
     if args.command == "context":
         from csegraph._core.core.models import ContextRequest
         from csegraph._core.retrieval.context import ContextService
+        from csegraph._core.retrieval.file_context import FileContextService
 
-        return ContextService(db_path).retrieve(
-            ContextRequest(
-                task=args.task,
-                repo=repo,
-                target=args.target,
-                task_kind=args.task_kind,
-                token_budget=args.token_budget,
-                source_mode=args.source_mode,
-                diagnostic=args.diagnostic,
-            )
+        request = ContextRequest(
+            task=args.task,
+            repo=repo,
+            target=args.target,
+            task_kind=args.task_kind,
+            token_budget=args.token_budget,
+            source_mode=args.source_mode,
+            diagnostic=args.diagnostic,
+            contract=args.contract,
         )
+        if args.contract == "file":
+            return FileContextService(db_path).retrieve(request)
+        return ContextService(db_path).retrieve(request)
     if args.command == "graph":
         from csegraph._core.graph.queries import GraphQueryService
 
@@ -227,7 +262,7 @@ def _dispatch(args: argparse.Namespace) -> Any:
             dry_run=args.dry_run,
             instructions=None,
             hooks=None,
-            gitignore=None,
+            gitignore=args.gitignore,
             verify=args.verify,
         )
     if args.command == "serve":
@@ -248,6 +283,7 @@ def _dispatch(args: argparse.Namespace) -> Any:
 def _print_result(args: argparse.Namespace, result: Any) -> None:
     from csegraph._cli.renderer import (
         render_context_markdown,
+        render_file_context_markdown,
         render_index_summary,
         render_install_summary,
         render_json,
@@ -258,7 +294,10 @@ def _print_result(args: argparse.Namespace, result: Any) -> None:
 
     payload = to_dict(result)
     if args.command == "context" and args.output_format == "markdown":
-        print(render_context_markdown(payload), end="")
+        if payload.get("schema_version") == "csegraph-context-v6":
+            print(render_file_context_markdown(payload), end="")
+        else:
+            print(render_context_markdown(payload), end="")
     elif args.command == "index" and not args.json:
         print(render_index_summary(payload), end="")
     elif args.command == "refresh" and not args.json:

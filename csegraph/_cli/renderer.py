@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 from typing import Any
+
+from csegraph._core.text.compression import terse_prose
 
 
 def render_json(payload: dict[str, Any], *, compact: bool) -> str:
@@ -36,8 +37,85 @@ def render_refresh_summary(payload: dict[str, Any]) -> str:
             f"{len(payload.get('unchanged_files') or []):,} unchanged"
         )
     ]
+    impacted = payload.get("impacted_files") or []
+    if impacted:
+        count = len(impacted) + (payload.get("omitted") or {}).get("impacted_files", 0)
+        lines.append(f"Impact: {count:,} files touched")
+    context = payload.get("context") or {}
+    slices = context.get("slices") or []
+    if slices:
+        lines.append(f"Context: {len(slices):,} slices pushed")
     _append_errors_and_warnings(lines, payload)
     return "\n".join(lines) + "\n"
+
+
+def render_file_context_markdown(payload: dict[str, Any]) -> str:
+    """Render csegraph-context-v6 (file mode) as Markdown for an agent prompt."""
+
+    if payload.get("schema_version") != "csegraph-context-v6":
+        raise ValueError("Only csegraph-context-v6 can be rendered here")
+    target = payload.get("target") or {}
+    lines = [
+        "# csegraph context",
+        "",
+        f"Status: `{payload.get('status', '')}`  ",
+        f"Tokens: {payload.get('tokens', 0)} / {payload.get('token_budget', 0)}",
+        "",
+    ]
+    if target:
+        location = _location(target.get("path"), target.get("lines"))
+        lines.extend([f"Target: `{target.get('id', '')}` at `{location}`", ""])
+        if target.get("code"):
+            lines.extend(["```", str(target["code"]).rstrip("\n"), "```", ""])
+    for candidate in payload.get("candidates") or []:
+        lines.append(f"- Candidate `{candidate.get('id', '')}` in `{candidate.get('path', '')}`")
+    if payload.get("candidates"):
+        lines.append("")
+    for item in payload.get("files") or []:
+        lines.extend([f"## {item.get('form', '')}: `{item.get('path', '')}`", ""])
+        lines.append(f"Role: {item.get('role', '')}, distance {item.get('distance', 0)}")
+        if item.get("form") == "code":
+            lines.extend(["", "```", item.get("code", "").rstrip("\n"), "```"])
+        elif item.get("form") == "outline":
+            for entry in item.get("outline") or []:
+                start, end = entry.get("lines", [0, 0])
+                lines.append(
+                    f"- `{entry.get('signature') or entry.get('name', '')}` L{start}-{end}"
+                )
+        lines.append("")
+    references = payload.get("references") or []
+    if references:
+        lines.extend(["## References", ""])
+        lines.extend(f"- `{line}`" for line in references)
+        lines.append("")
+    more = payload.get("more") or {}
+    if more.get("count"):
+        by_distance = ", ".join(
+            f"distance {key}: {value}" for key, value in sorted(more.get("by_distance", {}).items())
+        )
+        lines.extend(["## More", "", f"- {more['count']} files not listed ({by_distance})", ""])
+    omitted = payload.get("omitted") or []
+    if omitted:
+        lines.extend(["## Omitted", ""])
+        for item in omitted:
+            if "count" in item:
+                lines.append(f"- {item['count']} files: {item.get('reason', '')}")
+            else:
+                lines.append(f"- `{item.get('path', '')}`: {item.get('reason', '')}")
+        lines.append("")
+    next_action = payload.get("next")
+    if next_action:
+        lines.extend(["## Next", "", f"- Tool: `{next_action.get('tool', '')}`"])
+        if next_action.get("arguments"):
+            lines.append(f"- Arguments: `{json.dumps(next_action['arguments'], sort_keys=True)}`")
+        if next_action.get("reason"):
+            lines.append(f"- Reason: {terse_prose(next_action['reason'])}")
+        lines.append("")
+    if payload.get("metadata_omitted"):
+        lines.extend([f"Metadata omitted: {', '.join(payload['metadata_omitted'])}", ""])
+    for item in payload.get("missing") or []:
+        lines.append(f"Missing: {item.get('kind', '')}, omitted: {item.get('omitted', 'unknown')}")
+    return "\n".join(lines).rstrip() + "\n"
 
 
 def render_context_markdown(payload: dict[str, Any]) -> str:
@@ -53,7 +131,7 @@ def render_context_markdown(payload: dict[str, Any]) -> str:
     warnings = payload.get("warnings") or []
     if warnings:
         lines.extend(["## Warnings", ""])
-        lines.extend(f"- {warning}" for warning in warnings)
+        lines.extend(f"- {terse_prose(warning)}" for warning in warnings)
         lines.append("")
 
     candidates = payload.get("candidates") or []
@@ -94,7 +172,7 @@ def render_context_markdown(payload: dict[str, Any]) -> str:
         if next_action.get("arguments"):
             lines.append(f"- Arguments: `{json.dumps(next_action['arguments'], sort_keys=True)}`")
         if next_action.get("reason"):
-            lines.append(f"- Reason: {next_action['reason']}")
+            lines.append(f"- Reason: {terse_prose(next_action['reason'])}")
         lines.append("")
 
     if payload.get("diagnostics") is not None:
@@ -123,7 +201,7 @@ def render_status_summary(payload: dict[str, Any]) -> str:
         f"Languages: {languages}",
     ]
     for warning in payload.get("warnings") or []:
-        lines.append(f"WARNING: {warning}")
+        lines.append(f"WARNING: {terse_prose(warning)}")
     return "\n".join(lines) + "\n"
 
 
@@ -135,7 +213,7 @@ def render_install_summary(payload: dict[str, Any]) -> str:
     skipped = payload.get("skipped") or []
     lines = [f"MCP install: {len(installed)} configured, {len(skipped)} skipped"]
     for step in payload.get("next_steps") or []:
-        lines.append(f"- {step}")
+        lines.append(f"- {terse_prose(step)}")
     return "\n".join(lines) + "\n"
 
 
@@ -143,7 +221,7 @@ def _append_errors_and_warnings(lines: list[str], payload: dict[str, Any]) -> No
     for path, error in sorted((payload.get("parse_errors") or {}).items()):
         lines.append(f"ERROR {path}: {error}")
     for warning in payload.get("warnings") or []:
-        lines.append(f"WARNING: {warning}")
+        lines.append(f"WARNING: {terse_prose(warning)}")
 
 
 def _location(path: Any, line_range: Any) -> str:
@@ -151,11 +229,3 @@ def _location(path: Any, line_range: Any) -> str:
     if isinstance(line_range, list) and len(line_range) == 2:
         return f"{value}:{line_range[0]}-{line_range[1]}"
     return value
-
-
-def _display_path(path: str, repo_root: str) -> str:
-    candidate = Path(path)
-    try:
-        return candidate.resolve().relative_to(Path(repo_root).resolve()).as_posix()
-    except (ValueError, OSError):
-        return str(candidate)

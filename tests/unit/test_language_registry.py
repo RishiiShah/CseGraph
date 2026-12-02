@@ -131,20 +131,6 @@ def test_typescript_parser_registered():
     assert tokenizer is not None
 
 
-def test_all_supported_extensions_registered_on_import():
-    from csegraph._core.languages import registry
-
-    assert registry.supported_extensions() == {
-        ".py",
-        ".ts",
-        ".tsx",
-        ".js",
-        ".jsx",
-        ".mjs",
-        ".cjs",
-    }
-
-
 def test_language_factories_are_limited_to_python_and_typescript():
     from csegraph._core.languages.treesitter import languages
 

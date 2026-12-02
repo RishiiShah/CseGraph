@@ -59,6 +59,7 @@ def derive_retrieval_caps(
     repository_band = _repository_band(file_count, symbol_count)
     tokens = set(query_tokenizer.tokenize(request.task))
     context_term_count = len(tokens & _CONTEXT_TERMS)
+    assert request.token_budget is not None
     budget_room = max(1, min(4, request.token_budget // 800))
 
     if plan_mode == "structural":

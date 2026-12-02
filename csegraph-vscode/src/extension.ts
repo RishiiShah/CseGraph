@@ -132,7 +132,7 @@ async function cmdContext(): Promise<void> {
   }
 
   const editor = vscode.window.activeTextEditor;
-  const args = [task, "--format", "markdown"];
+  const args = ["--format", "markdown"];
   if (editor) {
     const selection = editor.document.getText(editor.selection).trim();
     const symbol = selection || getWordAtCursor(editor);
@@ -140,6 +140,8 @@ async function cmdContext(): Promise<void> {
       args.push("--target", symbol);
     }
   }
+  // "--" keeps a task that starts with "-" from being parsed as a flag.
+  args.push("--", task);
   run("context", args);
 }
 

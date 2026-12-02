@@ -27,10 +27,6 @@ class LanguageRegistry:
             if ext not in self._ext_to_parser:
                 self._ext_to_parser[ext] = parser
 
-    def register_explicit(self, parser: Parser, tokenizer: Tokenizer) -> None:
-        self.register(parser, tokenizer)
-        self._explicit_only_extensions.update(parser.extensions)
-
     def for_extension(self, ext: str) -> Parser:
         try:
             return self._ext_to_parser[ext]
@@ -63,9 +59,6 @@ class LanguageRegistry:
                 results.append((parser, path))
 
         return results
-
-    def supported_extensions(self) -> Set[str]:
-        return set(self._ext_to_parser.keys())
 
     def tokenizer_for(self, language: str) -> Tokenizer:
         try:

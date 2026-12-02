@@ -1,138 +1,107 @@
 # Architecture
 
-CseGraph is a local-first context system:
+## Index lifecycle
 
-```text
-repository
-  -> discover Python, JavaScript, and TypeScript
-  -> parse with tree-sitter
-  -> build canonical files, symbols, relationships, and lexical data
-  -> store schema v12 in SQLite
-  -> retrieve compact context, graph neighborhoods, or paths
-```
+Discovery selects Python, JavaScript, and TypeScript files; tree-sitter extracts
+symbols and relationships; SQLite stores schema v13 (`PRAGMA user_version = 13`).
+Canonical tables cover files, symbols, edges, file edges, imports/bindings,
+occurrences, summaries, lookups, metadata, and refresh leases. `entities` is a view;
+FTS5 provides lexical retrieval. Foreign keys and FTS triggers keep updates atomic.
 
-The runtime does not execute indexed code. Normal operation stays on the local
-machine.
+The repository index is stored at `.csegraph/index.db`. `csegraph index` builds
+and validates a new database beside the active database, then replaces the
+active database atomically. A failed build leaves the active database intact.
+Successful replacement leaves no backup or migration artifact.
 
-Generated workspace state is not part of the product source. Local indexes and
-parse caches live under `.csegraph/`; build outputs, environments, dependency
-directories, benchmark reports, and sandbox clones are disposable and ignored
-by git. Benchmark definitions under `tools/benchmarks/` are source; generated
-benchmark reports are evidence outputs only.
+Context retrieval automatically builds a missing index for repositories with at
+most 500 discoverable source files. Larger repositories and incompatible indexes
+report `index_required`; rebuild with `csegraph_index` or `csegraph index`.
+Git discovery uses staged/committed paths and explicit includes. Failed Git
+listings abort indexing or refresh rather than being treated as empty repositories.
 
-## Public boundaries
+## Context contracts
 
-The CLI boundary contains exactly nine commands: `index`, `refresh`, `context`,
-`graph`, `path`, `status`, `doctor`, `install`, and `serve`.
+`csegraph_context` accepts `task`, `repo`, `target`, `task_kind`,
+`contract`, `token_budget`, `source_mode`, and `diagnostic`. The first two are required.
+`diagnostic` is a boolean and defaults to `false`.
 
-The MCP boundary contains exactly six strict tools: `csegraph_index`,
-`csegraph_refresh`, `csegraph_minimal`, `csegraph_context`, `csegraph_graph`,
-and `csegraph_path`. Each input schema rejects unknown properties.
+The default `contract="symbol"` returns `csegraph-context-v5` with an 800-token
+default budget. Required fields are `schema_version`, `status`, and `slices`;
+slices carry `path`, `lines`, `symbol`, `role`, and `code`. The response also
+carries `target` (`id`, `name`, `path`, `lines`) even when code is omitted by budget.
+Optional fields are `candidates`, `missing`, `next`, `warnings`, and requested
+`diagnostics`, all within the same response budget. Symbol mode returns target source
+by default, its first line for non-edit impact requests; `source_mode="always"`
+includes selected symbols and `"never"` omits code. Every continuation is
+`{tool, arguments?, reason?}`. Statuses: `ready`, `partial`, `ambiguous`,
+`not_found`, `insufficient`.
 
-The package root is a lazy Python facade over the core indexing, retrieval,
-graph-query, compact result, serialization, and typed recovery APIs.
+Ambiguity is never guessed. A name with several definitions (methods included)
+returns `ambiguous` with `candidates`; retry with one candidate `id` as target.
+Exact-case symbol matches win over case-folded matches.
 
-## Core flow
+Select `contract="file"` in MCP or `--contract file` in the CLI for
+`csegraph-context-v6`, with a 2000-token default. It resolves a target, follows file
+relationships for two hops (one for explicit immediate/one-hop tasks), and prioritizes
+path coverage. `files` contains whole-file code for changed files when it fits,
+otherwise symbol outlines (at most 40 entries per file; the rest appear as
+`outline_omitted`). `references` contains compact `path role distance relations`
+strings, capped at 20; extra paths count in `more` and `omitted`. Traversal stops
+after 200 files and sets `traversal_limited`. Counts describe discovered paths, not
+an exhaustive dependency inventory. `forms` counts returned code, outline, and
+reference entries. An `ambiguous` target returns only `candidates` and a `next` retry;
+no target is guessed or packed. Statuses add `needs_target`, `index_required`, and
+`refresh_required`.
+The complete response fits the requested budget. Under pressure, omission paths
+can become a count, and advisory fields can be cleared with their names recorded
+in `metadata_omitted`. `tokens` counts the complete response. `source_mode="never"`
+excludes code bodies.
 
-### Fresh indexing
+File-mode reads have a 2097152-character ceiling.
+Target source reserves at most 90% of the budget before reference packing.
+Graph/path schemas are `csegraph-graph-v2` and `csegraph-path-v2`.
+Retrieval avoids complete-graph snapshots; the Python facade remains lazy.
 
-1. Resolve the repository and selected roots.
-2. Discover supported source files.
-3. Parse source and extract symbols, imports, bindings, relationships, and
-   occurrence evidence.
-4. Write a new database beside the active database.
-5. Build persisted module/symbol lookups, lexical data, and summaries in the
-   same write flow.
-6. Validate foreign keys and database integrity.
-7. Optimize and close the new database.
-8. Atomically replace the active database.
+## Refresh
 
-If any step fails before replacement, the active database remains untouched
-and temporary build artifacts are removed. A successful rebuild leaves no
-backup or migration artifact.
+Explicit refresh defaults to 1600 tokens, accepting integers from 256 through
+16384. The budget covers the complete serialized response, including metadata.
+The Python result retains full collections; serialization shortens a copy and
+preserves counters and flags. `omitted` records exact removed-item counts.
 
-### Incremental refresh
+Refresh updates affected rows under a repository lease.
+Deleted or renamed symbols surface surviving dependents.
+Concurrent callers reconstruct symbol context from published revision metadata
+in a read snapshot; dependent-file symbols unreachable from direct relationships
+become fallback seeds. No-op refreshes or changes without surviving symbols can
+return null context.
 
-Refresh computes changed and deleted files against the current index, captures
-dependents from current relationships before replacement, and updates only the
-affected rows. File and symbol foreign keys cascade cleanup. A repository lease
-coordinates concurrent refresh attempts.
+Dependent discovery spans two hops and at most 50 files by default;
+`dependents_cap_hit` reports overflow. Symbol impact selects at most 160 seeds
+by role, task overlap, path, and line; expansion stays within 160 nodes and
+400 adjacent-edge results, bridging at most eight symbols per imported file.
+`missing` reports `seed_limit`, `traversal_limit`, and `source_limit`.
+Source reads reject lines/ranges above 262144 characters.
+If no symbol source fits, context reports `insufficient`.
 
-The implementation keeps these responsibilities separate: `index/services.py`
-coordinates the public indexing operations, `index/ingestion.py` owns parsing
-and cache reads, `index/writer.py` owns parsed-file persistence and graph writes,
-`index/lookups.py` owns lazy lookup state, `index/refresh_plan.py` owns impact
-queries, and `index/resolution.py` owns import/call/edge resolution. Freshness
-coordination is similarly split into `retrieval/freshness/coordinator.py`,
-`lease.py`, and `scan.py`.
+Optional `file_context` gets 85% of the budget remaining after metadata and symbol
+context when enough remains. Serialization trims metadata collections, then
+advisory file context before symbol slices; retained form/token counts stay
+accurate. Source entries remain whole.
+Automatic freshness refresh skips pushed context and reports `refresh_required`
+if refresh exceeds five seconds.
 
-### Retrieval
+## Text handling
 
-`csegraph_context` combines lexical candidates, symbol resolution, import
-bindings, summaries, one-hop graph evidence, and unresolved occurrence
-evidence. Projections and result sets are bounded. The normal path returns
-whole-symbol slices without loading the complete graph.
+User-facing prose follows [ATSE-1000](standards/ATSE-1000.md).
+Stored summaries and metadata follow [ATE-1000](standards/ATE-1000.md).
 
-`csegraph_minimal` uses aggregate SQL and direct top-entity selection for
-explicit health or orientation requests. `csegraph_graph` and
-`csegraph_path` perform focused structural queries.
+## Open work
 
-## SQLite schema v12
-
-The schema identifier is `csegraph-sqlite-v12`; `PRAGMA user_version` is `12`.
-The persisted tables are:
-
-| Table | Purpose |
-|---|---|
-| `metadata` | Schema, repository, revision, and freshness metadata. |
-| `files` | Canonical source-file records. |
-| `symbols` | Canonical symbols linked to files and optional parent symbols. |
-| `module_lookup` | Module names mapped to canonical file identifiers. |
-| `symbol_lookup` | Full and short symbol aliases mapped to canonical symbols. |
-| `edges` | Unique directed relationships. |
-| `imports` | Import statements and resolved files. |
-| `import_bindings` | Local/imported names and resolution results. |
-| `edge_occurrences` | Source locations supporting relationships or unresolved references. |
-| `summaries` | Source-hash-keyed summaries for files and symbols. |
-| `lexical_documents` | Canonical lexical rows with indexed node identifiers. |
-| `lexical_index` | External-content FTS5 retrieval index maintained from lexical documents. |
-| `refresh_leases` | Cross-process refresh ownership and expiry. |
-
-`entities` is a zero-storage SQL view that joins the canonical `files` and
-`symbols` shapes for graph and path queries. Symbol path and language are
-derived from the owning file.
-
-Composite primary keys and `WITHOUT ROWID` are used where the access pattern
-benefits. Indexes are limited to retrieval, traversal, refresh, and resolution
-queries. Foreign keys are enabled and validated.
-
-Fresh builds bulk-populate lexical documents and rebuild FTS once before atomic
-publication. Secondary indexes are constructed after graph writes on the
-disposable build database. Incremental writes use SQLite triggers, so canonical
-rows and FTS updates commit or roll back together. Refresh resolution loads only
-the module and symbol aliases referenced by the changed batch.
-
-There is no schema migration. Any missing or non-v12 database produces
-`index_required` with a `csegraph_index` continuation.
-
-## Compact contracts
-
-Context uses `csegraph-context-v5`. Its required fields are `schema_version`,
-`status`, and `slices`; `candidates`, `missing`, `next`, `warnings`, and
-`diagnostics` are conditional. The request fields are `task`, `repo`, `target`,
-`task_kind`, `token_budget`, `source_mode`, and the boolean `diagnostic`.
-
-Graph and path use `csegraph-graph-v2` and `csegraph-path-v2`. Their serializers
-omit internal locations, empty fields, and default values.
-
-Every continuation is `{tool, arguments?, reason?}`.
-
-## Performance invariants
-
-- Importing `csegraph` remains lazy.
-- Ordinary context retrieval avoids a complete-graph snapshot.
-- SQL reads use narrow projections and bounded result sets.
-- Diagnostic data remains within the requested whole-response token budget.
-- Fresh indexing validates before atomic replacement.
-- Runtime dependencies are limited to MCP, tree-sitter, and the Python,
-  JavaScript, and TypeScript tree-sitter grammars.
+- Fix strict precision/latency gates and curate independently reviewed multi-hop evidence.
+- Report traversal completeness separately from content coverage; bound high-fanout SQL work.
+- Improve freshness/impact costs; targets remain unverified: refresh under 100 ms here and under 1 s at 10k files; 20-seed impact under 10 SQL statements and 50 ms.
+- Add sentence-level compression regressions and the planned 200-summary preservation check.
+- Add `--format paths`/`paths0` and matching literal-search guidance.
+- Run controlled live-agent coding comparisons; replay/retrieval scores do not establish patch success.
+- Retain legacy symbol mode and additive refresh file context until measured compatibility decisions.

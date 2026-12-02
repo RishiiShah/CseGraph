@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "csegraph"
-version = "2.0.1"
+version = "2.1.0"
 description = "Repository context engine for coding agents with CLI, MCP server, and Python facade."
 readme = "README.md"
 authors = [
@@ -41,7 +41,6 @@ test = [
     "setuptools>=68",
     "tomli>=2; python_version < '3.11'",
 ]
-benchmark = ["tiktoken>=0.13,<1"]
 dev = [
     "coverage[toml]>=7.6",
     "mypy>=1.13",
@@ -65,11 +64,8 @@ include = ["csegraph*"]
 "csegraph" = ["py.typed"]
 
 [tool.pytest.ini_options]
-addopts = []
 testpaths = ["tests/unit", "tests/integration"]
 pythonpath = ["."]
-markers = [
-]
 
 [tool.coverage.run]
 branch = true
@@ -99,7 +95,6 @@ select = [
     "F",
     "I",
 ]
-ignore = ["F841"]
 
 [tool.mypy]
 python_version = "3.10"
@@ -108,8 +103,3 @@ ignore_missing_imports = true
 show_error_codes = true
 warn_unused_configs = true
 pretty = true
-
-[tool.vulture]
-paths = ["csegraph", "tools"]
-min_confidence = 80
-exclude = ["csegraph/_core/core/models.py"]

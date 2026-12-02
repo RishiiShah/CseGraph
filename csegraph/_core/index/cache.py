@@ -22,7 +22,7 @@ from csegraph._core.languages.types import (
     ParsedSymbol,
 )
 
-CACHE_VERSION = f"{SCHEMA_VERSION}:parser-v3"
+CACHE_VERSION = f"{SCHEMA_VERSION}:parser-v5"
 
 _CACHE_DDL = """
 CREATE TABLE IF NOT EXISTS parse_cache (

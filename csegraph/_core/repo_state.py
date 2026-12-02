@@ -11,8 +11,17 @@ def git_head_state(repo_path: str) -> Tuple[Optional[str], Optional[str]]:
     return branch, commit
 
 
-def git_tracked_paths(repo_path: str) -> Optional[set[str]]:
-    return _run_git_paths(repo_path, "ls-files", "-z")
+def git_tracked_paths(
+    repo_path: str,
+    candidates: Iterable[str] | None = None,
+) -> Optional[set[str]]:
+    args = ["ls-files", "-z"]
+    if candidates is not None:
+        paths = sorted(set(candidates))
+        if not paths:
+            return set()
+        args.extend(["--", *paths])
+    return _run_git_paths(repo_path, *args)
 
 
 def git_untracked_paths(
@@ -26,6 +35,11 @@ def git_untracked_paths(
             return set()
         args.extend(["--", *paths])
     return _run_git_paths(repo_path, *args)
+
+
+def git_dirty_tracked_paths(repo_path: str) -> Optional[set[str]]:
+    """Return tracked paths whose working tree or staged content differs from HEAD."""
+    return _run_git_paths(repo_path, "diff", "--name-only", "--no-renames", "-z", "HEAD", "--")
 
 
 def _run_git(repo_path: str, *args: str) -> Optional[str]:

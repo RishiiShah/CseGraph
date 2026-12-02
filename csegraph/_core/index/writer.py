@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import re
 import time
 from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, List, Sequence
+from typing import Dict, List, Optional, Sequence
 
 from csegraph._core.core.ids import file_node_id
 from csegraph._core.index.ingestion import _file_summary, _symbol_summary
@@ -21,6 +22,7 @@ from csegraph._core.index.resolution import (
     _normalized_import_records,
     _references_for,
     _resolve_call_target,
+    _resolved_edge,
     _TargetResolution,
     _test_references_for,
     _with_occurrence_keys,
@@ -330,7 +332,7 @@ def _insert_edges(
         for import_record in import_records:
             import_name = import_record.name
             target_file_id = parser.resolve_local_import(
-                import_name, module_to_file_id, current_module
+                import_name, module_to_file_id, _resolution_module(parsed.rel_path, current_module)
             )
             import_record.resolved_file_id = target_file_id
             import_rows.append(
@@ -405,8 +407,31 @@ def _insert_edges(
             call_resolutions: Dict[str, _TargetResolution] = {}
             for attr, relation, reverse in _SYMBOL_EDGE_SPECS:
                 for name in getattr(symbol, attr):
+                    references = _references_for(symbol, relation, name)
+                    qualified = (
+                        [
+                            re.match(r"\s*([A-Za-z_]\w*\.[A-Za-z_]\w*)\s*\(", reference.source)
+                            for reference in references
+                        ]
+                        if relation == "calls"
+                        else []
+                    )
+                    receiver_names = {match.group(1) for match in qualified if match}
+                    resolved_name = (
+                        next(iter(receiver_names))
+                        if qualified
+                        and all(qualified)
+                        and len(receiver_names) == 1
+                        and any(
+                            binding.binding_kind in {"module", "namespace"}
+                            for binding in bindings_by_local.get(
+                                next(iter(receiver_names)).split(".", 1)[0], []
+                            )
+                        )
+                        else name
+                    )
                     resolution = _resolve_call_target(
-                        name,
+                        resolved_name,
                         current_file_id,
                         batch.symbol_by_name,
                         batch.node_to_file_node,
@@ -415,17 +440,10 @@ def _insert_edges(
                     )
                     if relation == "calls":
                         call_resolutions[name] = resolution
-                    references = _references_for(symbol, relation, name)
                     target = resolution.target
                     if target and target != symbol.node_id:
                         src, tgt = (target, symbol.node_id) if reverse else (symbol.node_id, target)
-                        edge_rows.append(
-                            _edge(
-                                src,
-                                tgt,
-                                relation,
-                            )
-                        )
+                        edge_rows.append(_resolved_edge(src, tgt, relation, resolution))
                     for reference in references:
                         occurrence_rows.append(
                             _edge_occurrence(
@@ -455,11 +473,7 @@ def _insert_edges(
                     references = _test_references_for(symbol, call)
                     if target and target != symbol.node_id:
                         edge_rows.append(
-                            _edge(
-                                target,
-                                symbol.node_id,
-                                "tested_by",
-                            )
+                            _resolved_edge(target, symbol.node_id, "tested_by", resolution)
                         )
                     for reference in references:
                         occurrence_rows.append(
@@ -483,8 +497,11 @@ def _insert_edges(
             INSERT INTO edges(source, target, relation, confidence, confidence_tier)
             VALUES(?, ?, ?, ?, ?)
             ON CONFLICT(source, target, relation) DO UPDATE SET
-                confidence = excluded.confidence,
-                confidence_tier = excluded.confidence_tier
+                confidence_tier = CASE
+                    WHEN excluded.confidence >= edges.confidence THEN excluded.confidence_tier
+                    ELSE edges.confidence_tier
+                END,
+                confidence = MAX(edges.confidence, excluded.confidence)
             """,
             edge_rows,
         )
@@ -532,3 +549,19 @@ def _insert_edges(
 
 
 __all__ = ["_WriteBatch", "_write_parsed_files"]
+
+
+def _resolution_module(rel_path: str, module: Optional[str]) -> Optional[str]:
+    """Module name used to resolve relative imports.
+
+    A package ``__init__.py`` (Python) or ``dir/index.*`` (JS/TS) is named after its
+    directory, but its relative imports start inside that directory. Appending the
+    file stem lets the resolvers drop it like any other module name.
+    """
+
+    if not module:
+        return module
+    stem = rel_path.rsplit("/", 1)[-1].rsplit(".", 1)[0]
+    if rel_path.endswith(".py"):
+        return f"{module}.{stem}" if stem == "__init__" else module
+    return f"{module}.{stem}" if stem == "index" and "/" in rel_path else module

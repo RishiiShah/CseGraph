@@ -16,7 +16,7 @@ def corpus_quality(corpus: AdaptiveBenchmarkCorpus) -> dict[str, Any]:
     category_counts = _counts(task.category for task in tasks)
     status_counts = _counts(task.expected_status for task in tasks)
     execution_mode_counts = _counts(task.execution_mode for task in tasks)
-    explicit_target_count = sum(task.target is not None for task in tasks)
+    explicit_target_count = sum(task.visible_target is not None for task in tasks)
     targetless_count = task_count - explicit_target_count
     ambiguous_count = sum(
         task.category == "ambiguous" or task.expected_status == "ambiguous" for task in tasks
@@ -29,7 +29,14 @@ def corpus_quality(corpus: AdaptiveBenchmarkCorpus) -> dict[str, Any]:
         any(evidence.path.startswith(("test/", "tests/")) for evidence in task.required_evidence)
         for task in tasks
     )
-    insufficient_budget_count = sum(task.expected_status == "insufficient" for task in tasks)
+    insufficient_budget_count = sum(
+        task.expected_status in {"partial", "insufficient"} for task in tasks
+    )
+    relationship_evidence_count = sum(
+        evidence.role not in {None, "target"}
+        for task in tasks
+        for evidence in task.required_evidence
+    )
     exact_target_ratio = explicit_target_count / task_count if task_count else 0.0
 
     gates = {
@@ -58,6 +65,8 @@ def corpus_quality(corpus: AdaptiveBenchmarkCorpus) -> dict[str, Any]:
         warnings.append("required_test_evidence_missing")
     if not gates["insufficient_budget_coverage"]:
         warnings.append("insufficient_budget_coverage_missing")
+    if not relationship_evidence_count:
+        warnings.append("relationship_evidence_missing")
 
     # Agent execution coverage is contract-enforced for PR corpora, while the
     # existing larger corpora remain retrieval-quality focused. Task execution
@@ -99,6 +108,8 @@ def corpus_quality(corpus: AdaptiveBenchmarkCorpus) -> dict[str, Any]:
             "agent_task_count": agent_task_count,
             "required_test_evidence_count": required_test_evidence_count,
             "insufficient_budget_count": insufficient_budget_count,
+            "relationship_evidence_count": relationship_evidence_count,
+            "evidence_scope": "mixed" if relationship_evidence_count else "target_lookup",
         },
         "warnings": warnings,
         "gates": gates,
@@ -133,6 +144,14 @@ def corpus_completeness(corpus: AdaptiveBenchmarkCorpus) -> dict[str, Any]:
                 not expected_result_present
                 or not task.permitted_ranges
                 or (task.expected_status == "ready" and not task.required_evidence)
+                or any(
+                    not any(
+                        permitted.path == evidence.path
+                        and permitted.start_line <= evidence.line <= permitted.end_line
+                        for permitted in task.permitted_ranges
+                    )
+                    for evidence in task.required_evidence
+                )
             ):
                 invalid_tasks.append(task.id)
                 continue

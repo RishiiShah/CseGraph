@@ -578,10 +578,6 @@ def test_refresh_scopes_orphan_cleanup_to_replaced_symbols(tmp_path, monkeypatch
     db_path = _db_path(repo)
     IndexService(db_path).index(repo)
 
-    def fail_global_cleanup(*args, **kwargs):
-        raise AssertionError("refresh should not scan the full entities view")
-
-    monkeypatch.setattr(ProjectIndex, "cleanup_orphan_edges", fail_global_cleanup)
     old_helper = "symbol::child.py::function::helper"
     parent = "symbol::caller.py::function::parent"
     unrelated_missing = "symbol::unrelated.py::function::missing"

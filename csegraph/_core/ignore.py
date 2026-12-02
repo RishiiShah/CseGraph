@@ -9,11 +9,12 @@ directory walks and for ignore-rule unit tests. Entrypoint: ``load_ignore_filter
 from __future__ import annotations
 
 import fnmatch
+import functools
 import os
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
-from typing import Dict, List, Optional, Sequence, Set
+from typing import List, Optional, Sequence, Set
 
 IGNORE_FILENAME = ".csegraphignore"
 INCLUDE_FILENAME = ".csegraphinclude"
@@ -218,6 +219,10 @@ class IgnoreFilter:
         except Exception:
             return cls([])
 
+    @property
+    def _root_str(self) -> str:
+        return str(self._root).rstrip("/")
+
     def is_ignored(self, rel_path: str, *, is_dir: bool = False) -> bool:
         rel_path = _normalize_rel(rel_path)
         if not rel_path or not self._rules:
@@ -306,15 +311,31 @@ class IgnoreFilter:
         )
 
     def _matches_rule(self, rel_path: str, rule: IgnoreRule) -> bool:
-        target_abs = self._root.joinpath(*PurePosixPath(rel_path).parts)
+        # String prefix checks; pathlib per rule per path dominated scan time.
         if rule.anchored:
-            try:
-                anchor_rel = target_abs.relative_to(rule.anchor).as_posix()
-            except ValueError:
+            anchor = _anchor_prefix(str(rule.anchor))
+            target = f"{self._root_str}/{rel_path}"
+            if not target.startswith(anchor):
                 return False
-            return fnmatch.fnmatch(anchor_rel, rule.pattern)
-        basename = PurePosixPath(rel_path).name
+            relative = target[len(anchor) :]
+            if "**" in rule.pattern:
+                return fnmatch.fnmatch(relative, rule.pattern)
+            # gitignore: `*` and `?` never match `/`, so compare segment by segment.
+            pattern_parts = rule.pattern.split("/")
+            path_parts = relative.split("/")
+            return len(path_parts) >= len(pattern_parts) and all(
+                fnmatch.fnmatch(part, pattern)
+                for part, pattern in zip(path_parts, pattern_parts, strict=False)
+            )
+        basename = rel_path.rsplit("/", 1)[-1]
         return fnmatch.fnmatch(basename, rule.pattern)
+
+
+@functools.lru_cache(maxsize=4096)
+def _anchor_prefix(anchor: str) -> str:
+    """``anchor/`` with a trailing slash, so prefix tests respect path components."""
+
+    return anchor.rstrip("/") + "/"
 
 
 def _rules_from_file(path: Path, source: str) -> List[IgnoreRule]:
@@ -354,97 +375,22 @@ def _explicit_include_paths(root: Path) -> Set[str]:
     return included
 
 
-def audit_explicit_includes(root: Path) -> Dict[str, object]:
-    """Preview local explicit includes without reading matched file contents."""
-    root = root.resolve()
-    include_file = root / INCLUDE_FILENAME
-    if not include_file.is_file():
-        return {
-            "include_file": str(include_file),
-            "configured": False,
-            "included": [],
-            "blocked": [],
-            "unmatched_patterns": [],
-        }
-    try:
-        lines = include_file.read_text(encoding="utf-8", errors="replace").splitlines()
-    except OSError:
-        return {
-            "include_file": str(include_file),
-            "configured": True,
-            "readable": False,
-            "included": [],
-            "blocked": [],
-            "unmatched_patterns": [],
-        }
-
-    included: List[Dict[str, str]] = []
-    blocked: List[Dict[str, str]] = []
-    unmatched: List[str] = []
-    seen_included: Set[str] = set()
-    seen_blocked: Set[tuple[str, str]] = set()
-    for raw_line in lines:
-        pattern = raw_line.strip()
-        if not pattern or pattern.startswith("#") or pattern.startswith("!"):
-            continue
-        pattern = pattern.lstrip("/")
-        matches = list(root.glob(pattern))
-        if not matches:
-            unmatched.append(pattern)
-            continue
-        for candidate in matches:
-            candidates = candidate.rglob("*") if candidate.is_dir() else (candidate,)
-            for included_candidate in candidates:
-                rel_path, reason = _safe_include_decision(root, included_candidate)
-                if rel_path is None:
-                    display = _display_include_candidate(root, included_candidate)
-                    key = (display, reason)
-                    if key not in seen_blocked:
-                        blocked.append({"path": display, "pattern": pattern, "reason": reason})
-                        seen_blocked.add(key)
-                    continue
-                if rel_path not in seen_included:
-                    included.append({"path": rel_path, "pattern": pattern})
-                    seen_included.add(rel_path)
-    return {
-        "include_file": str(include_file),
-        "configured": True,
-        "included": sorted(included, key=lambda item: item["path"]),
-        "blocked": sorted(blocked, key=lambda item: (item["path"], item["reason"])),
-        "unmatched_patterns": sorted(set(unmatched)),
-    }
-
-
 def _add_safe_include(root: Path, candidate: Path, included: Set[str]) -> None:
-    rel_path, reason = _safe_include_decision(root, candidate)
-    if rel_path is not None:
-        included.add(rel_path)
-
-
-def _safe_include_decision(root: Path, candidate: Path) -> tuple[Optional[str], str]:
     try:
         resolved = candidate.resolve()
         if not resolved.is_relative_to(root):
-            return None, "outside_repo"
+            return
         if candidate.is_symlink():
-            return None, "symlink"
+            return
         if not resolved.is_file():
-            return None, "not_file"
+            return
         if resolved.stat().st_size > _MAX_INCLUDED_FILE_BYTES:
-            return None, "too_large"
+            return
         rel_path = resolved.relative_to(root).as_posix()
     except (OSError, ValueError):
-        return None, "unreadable"
+        return
     if is_safe_explicit_include(rel_path):
-        return rel_path, "included"
-    return None, "sensitive_path"
-
-
-def _display_include_candidate(root: Path, candidate: Path) -> str:
-    try:
-        return candidate.resolve().relative_to(root).as_posix()
-    except (OSError, ValueError):
-        return candidate.as_posix()
+        included.add(rel_path)
 
 
 def is_safe_explicit_include(rel_path: str) -> bool:
@@ -486,19 +432,15 @@ def _git_tracked_paths(
     cmd = ["git", "ls-files", "-z"]
     if recurse_submodules:
         cmd.append("--recurse-submodules")
-    try:
-        result = subprocess.run(
-            cmd,
-            cwd=git_root,
-            check=False,
-            capture_output=True,
-            timeout=_GIT_TIMEOUT,
-            stdin=subprocess.DEVNULL,
-        )
-    except (FileNotFoundError, subprocess.TimeoutExpired, OSError):
-        return set()
-    if result.returncode != 0:
-        return set()
+    result = subprocess.run(
+        cmd,
+        cwd=git_root,
+        check=False,
+        capture_output=True,
+        timeout=_GIT_TIMEOUT,
+        stdin=subprocess.DEVNULL,
+    )
+    result.check_returncode()
     try:
         scan_prefix = scan_root.relative_to(git_root).as_posix()
     except ValueError:

@@ -12,6 +12,7 @@ from csegraph._core.core.models import (
     PathStep,
 )
 from csegraph._core.index.repository import ProjectIndex
+from csegraph._core.text.compression import terse_prose
 
 VALID_CONFIDENCE_TIERS = frozenset({"EXTRACTED", "INFERRED", "AMBIGUOUS"})
 
@@ -100,6 +101,7 @@ class GraphQueryService:
             )
             if truncated:
                 summary += " Result truncated to focused-query limits."
+            summary = terse_prose(summary)
 
             return GraphResult(
                 target=target,
@@ -344,17 +346,37 @@ def _resolve_graph_node(
         if row is not None:
             return str(row["id"])
 
-    row = index.conn.execute(
+    matches = index.conn.execute(
         """
-        SELECT id FROM symbols
-        WHERE name = ? COLLATE NOCASE
-        ORDER BY length(name), start_line, id
-        LIMIT 1
+        SELECT s.id, f.path, s.start_line FROM symbols AS s
+        JOIN files AS f ON f.id = s.file_id
+        WHERE s.name = ? COLLATE NOCASE
+        ORDER BY length(s.name), s.start_line, s.id
+        LIMIT 6
         """,
         (candidate,),
-    ).fetchone()
-    if row is not None:
-        return str(row["id"])
+    ).fetchall()
+    if not matches:
+        # Methods are stored as ``Class.method``; symbol_lookup also maps the bare name.
+        matches = index.conn.execute(
+            """
+            SELECT s.id, f.path, s.start_line FROM symbol_lookup AS l
+            JOIN symbols AS s ON s.id = l.symbol_id
+            JOIN files AS f ON f.id = s.file_id
+            WHERE l.lookup_name = ?
+            ORDER BY s.start_line, s.id
+            LIMIT 6
+            """,
+            (candidate,),
+        ).fetchall()
+    if len(matches) > 1:
+        listed = ", ".join(f"{row['path']}:{row['start_line']}" for row in matches[:5])
+        raise ValueError(
+            f"Node '{node}' is ambiguous: {len(matches)}+ symbols match ({listed}). "
+            "Use an entity ID or a file path."
+        )
+    if matches:
+        return str(matches[0]["id"])
 
     row = index.conn.execute(
         """

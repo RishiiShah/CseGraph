@@ -27,6 +27,7 @@ from csegraph._core.index.repository import ProjectIndex
 from csegraph._core.languages.base import EXCLUDED_DIRS, sha256_text
 from csegraph._core.languages.registry import UnsupportedLanguageError, registry
 from csegraph._core.repo_state import git_tracked_paths
+from csegraph._core.text.compression import compact_json
 
 TINY_FRESHNESS_FILE_LIMIT = 256
 TINY_FRESHNESS_INDEXED_BYTES_LIMIT = 16 * 1024 * 1024
@@ -502,30 +503,48 @@ def _directory_mtimes(repo: Path) -> dict[str, float] | None:
     return mtimes
 
 
+def _decode_path_list(raw: str | None) -> list[str] | None:
+    if raw is None:
+        return None
+    try:
+        decoded = json.loads(raw)
+    except (TypeError, json.JSONDecodeError):
+        return []
+    return (
+        [str(item) for item in decoded if isinstance(item, str)]
+        if isinstance(decoded, list)
+        else []
+    )
+
+
 def _filter_indexed_content(
     index: ProjectIndex,
     repo: Path,
     paths: list[Path],
     metadata: dict[str, str],
 ) -> list[Path]:
-    raw_untracked = metadata.get("indexed_untracked_paths")
-    indexed_untracked: list[str]
-    if raw_untracked is not None:
-        try:
-            decoded = json.loads(raw_untracked)
-        except (TypeError, json.JSONDecodeError):
-            decoded = []
-        indexed_untracked = (
-            [str(path) for path in decoded if isinstance(path, str)]
-            if isinstance(decoded, list)
-            else []
-        )
-        if not paths and all((repo / rel_path).exists() for rel_path in indexed_untracked):
-            return []
+    indexed_untracked = _decode_path_list(metadata.get("indexed_untracked_paths"))
+    dirty_indexed = _decode_path_list(metadata.get("dirty_indexed_paths")) or []
+    if (
+        not paths
+        and indexed_untracked is not None
+        and not dirty_indexed
+        and all((repo / rel_path).exists() for rel_path in indexed_untracked)
+    ):
+        return []
+
+    check_paths: list[Path] = list(paths)
+    if dirty_indexed:
+        seen = set(check_paths)
+        for rel_path in dirty_indexed:
+            candidate = repo / rel_path
+            if candidate not in seen:
+                seen.add(candidate)
+                check_paths.append(candidate)
 
     ignore = load_ignore_filter(repo)
     include_roots = _include_roots_from_metadata(metadata)
-    if raw_untracked is None:
+    if indexed_untracked is None:
         stored = {
             str(row["path"]): str(row["sha256"])
             for row in index.conn.execute("SELECT path, sha256 FROM files")
@@ -539,14 +558,14 @@ def _filter_indexed_content(
                 VALUES('indexed_untracked_paths', ?)
                 ON CONFLICT(key) DO UPDATE SET value = excluded.value
                 """,
-                (json.dumps(indexed_untracked, separators=(",", ":")),),
+                (compact_json(indexed_untracked),),
             )
             index.conn.commit()
         else:
             indexed_untracked = list(stored)
     else:
-        candidate_rel_paths = set(indexed_untracked)
-        for path in paths:
+        candidate_rel_paths = set(indexed_untracked) | set(dirty_indexed)
+        for path in check_paths:
             try:
                 candidate_rel_paths.add(path.resolve().relative_to(repo).as_posix())
             except ValueError:
@@ -558,7 +577,7 @@ def _filter_indexed_content(
         for rel_path in indexed_untracked
         if rel_path in stored and not (repo / rel_path).exists()
     }
-    for path in paths:
+    for path in check_paths:
         try:
             rel = path.resolve().relative_to(repo).as_posix()
         except ValueError:

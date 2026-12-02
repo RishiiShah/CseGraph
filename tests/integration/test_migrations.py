@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import sqlite3
+import time
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -23,11 +25,12 @@ EXPECTED_TABLES = {
     "lexical_documents",
     "lexical_index",
     "refresh_leases",
+    "file_edges",
 }
 
 
 def _old_index(path: Path, marker: str = "preserve-me") -> bytes:
-    with sqlite3.connect(path) as conn:
+    with closing(sqlite3.connect(path)) as conn, conn:
         conn.executescript(
             f"""
             CREATE TABLE metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -44,6 +47,29 @@ def _repo(tmp_path: Path) -> Path:
     repo.mkdir()
     (repo / "app.py").write_text("def run():\n    return 1\n", encoding="utf-8")
     return repo
+
+
+@pytest.mark.parametrize("lease_state", ["owned", "other-owner", "missing-table"])
+def test_index_lease_check_closes_connection(tmp_path: Path, monkeypatch, lease_state):
+    from csegraph._core.index import services
+
+    db = tmp_path / "index.db"
+    conn = sqlite3.connect(db)
+    try:
+        if lease_state != "missing-table":
+            conn.execute("CREATE TABLE refresh_leases (repo_root, owner, expires_at)")
+            conn.execute(
+                "INSERT INTO refresh_leases VALUES (?, ?, ?)",
+                ("repo", "owner" if lease_state == "owned" else "other", time.time() + 60),
+            )
+            conn.commit()
+        # Retain the connection so garbage collection cannot hide a leaked handle.
+        monkeypatch.setattr(services.sqlite3, "connect", lambda _path: conn)
+        assert services._target_lease_owned(db, "repo", "owner") == (lease_state == "owned")
+        with pytest.raises(sqlite3.ProgrammingError, match="closed"):
+            conn.execute("SELECT 1")
+    finally:
+        conn.close()
 
 
 def test_old_schema_is_never_migrated(tmp_path: Path):
@@ -64,7 +90,7 @@ def test_old_schema_is_never_migrated(tmp_path: Path):
     assert exc_info.value.to_payload()["next"]["tool"] == "csegraph_index"
 
 
-def test_index_replaces_old_database_with_valid_v12(tmp_path: Path):
+def test_index_replaces_old_database_with_valid_current_schema(tmp_path: Path):
     repo = _repo(tmp_path)
     db = repo / ".csegraph" / "index.db"
     db.parent.mkdir()
@@ -94,8 +120,8 @@ def test_index_replaces_old_database_with_valid_v12(tmp_path: Path):
 
 
 def test_v12_lexical_documents_triggers_keep_fts_in_sync(tmp_path: Path):
-    assert SCHEMA_VERSION == "csegraph-sqlite-v12"
-    assert SCHEMA_USER_VERSION == 12
+    assert SCHEMA_VERSION == "csegraph-sqlite-v13"
+    assert SCHEMA_USER_VERSION == 13
     db = tmp_path / "index.db"
     index = ProjectIndex(db)
     try:

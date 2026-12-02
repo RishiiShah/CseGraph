@@ -1,10 +1,10 @@
 from __future__ import annotations
 
 import contextlib
-import json
+import re
 import sqlite3
 import time
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Dict, Iterator, List, Optional, Sequence
 
 from csegraph._core.core.errors import IndexRequiredError
@@ -16,7 +16,9 @@ from csegraph._core.index.schema import (
     SCHEMA_VERSION,
 )
 from csegraph._core.repo_state import git_head_state
+from csegraph._core.text.compression import compact_json
 
+_TOKEN = re.compile(r"[A-Za-z_][\w./-]*")
 _LEXICAL_TRIGGER_NAMES = (
     "lexical_documents_ai",
     "lexical_documents_ad",
@@ -169,6 +171,7 @@ class ProjectIndex:
         root_dir: str,
         include_roots: Optional[Sequence[str]] = None,
         indexed_untracked_paths: Optional[Sequence[str]] = None,
+        dirty_indexed_paths: Optional[Sequence[str]] = None,
         file_count: int | None = None,
         symbol_count: int | None = None,
     ) -> None:
@@ -186,16 +189,36 @@ class ProjectIndex:
             "index_revision": existing.get("index_revision", "0"),
         }
         if include_roots is not None:
-            rows["include_roots"] = json.dumps(list(include_roots), sort_keys=True)
+            rows["include_roots"] = compact_json(list(include_roots))
         if indexed_untracked_paths is not None:
-            rows["indexed_untracked_paths"] = json.dumps(
-                sorted(set(indexed_untracked_paths)),
-                separators=(",", ":"),
-            )
+            rows["indexed_untracked_paths"] = compact_json(sorted(set(indexed_untracked_paths)))
+        if dirty_indexed_paths is not None:
+            rows["dirty_indexed_paths"] = compact_json(sorted(set(dirty_indexed_paths)))
         if file_count is not None:
             rows["file_count"] = str(int(file_count))
         if symbol_count is not None:
             rows["symbol_count"] = str(int(symbol_count))
+        self.conn.executemany(
+            """
+            INSERT INTO metadata(key, value)
+            VALUES(?, ?)
+            ON CONFLICT(key) DO UPDATE SET value = excluded.value
+            """,
+            sorted(rows.items()),
+        )
+        self._commit()
+
+    def set_refresh_summary(
+        self,
+        changed_files: Sequence[str],
+        deleted_files: Sequence[str],
+        dependent_files: Sequence[str],
+    ) -> None:
+        rows = {
+            "last_refresh_changed_files": compact_json(sorted(set(changed_files))),
+            "last_refresh_deleted_files": compact_json(sorted(set(deleted_files))),
+            "last_refresh_dependent_files": compact_json(sorted(set(dependent_files))),
+        }
         self.conn.executemany(
             """
             INSERT INTO metadata(key, value)
@@ -257,12 +280,142 @@ class ProjectIndex:
             raise ValueError("No project is indexed in this database. Run csegraph index first.")
         return values
 
-    def clear_graph(self) -> None:
-        self.conn.execute("DELETE FROM lexical_documents")
-        self.conn.execute("DELETE FROM summaries")
-        self.conn.execute("DELETE FROM edges")
-        self.conn.execute("DELETE FROM files")
-        self._commit()
+    def rebuild_file_edges(self) -> None:
+        """Recompute the file graph from symbol edges and resolved imports.
+
+        Set-based: two statements, no per-file loop. Self-file edges are dropped.
+        Endpoints that are not indexed files are dropped.
+        """
+
+        self.conn.execute("DELETE FROM file_edges")
+        self.conn.execute(
+            """
+            INSERT INTO file_edges(source_file_id, target_file_id, relation, weight)
+            SELECT sf, tf, relation, COUNT(*)
+            FROM (
+                SELECT COALESCE(ss.file_id, e.source) AS sf,
+                       COALESCE(ts.file_id, e.target) AS tf,
+                       e.relation AS relation
+                FROM edges AS e
+                LEFT JOIN symbols AS ss ON ss.id = e.source
+                LEFT JOIN symbols AS ts ON ts.id = e.target
+                WHERE e.relation IN (
+                    'calls', 'decorates', 'imports', 'inherits', 'tested_by'
+                )
+            )
+            WHERE sf <> tf
+              AND sf IN (SELECT id FROM files)
+              AND tf IN (SELECT id FROM files)
+            GROUP BY sf, tf, relation
+            """
+        )
+        self.conn.execute(
+            """
+            INSERT INTO file_edges(source_file_id, target_file_id, relation, weight)
+            SELECT file_id, resolved_file_id, 'imports', COUNT(*)
+            FROM imports
+            WHERE resolved_file_id IS NOT NULL
+              AND resolved_file_id <> file_id
+            GROUP BY file_id, resolved_file_id
+            ON CONFLICT(source_file_id, target_file_id, relation)
+            DO UPDATE SET weight = MAX(file_edges.weight, excluded.weight)
+            """
+        )
+        self._link_named_tests()
+        self._link_test_mentions()
+
+    def _link_named_tests(self) -> None:
+        """Pair tests/.../test_<stem>.py with <stem>.py.
+
+        Tests that exercise a module through the CLI or a subprocess have no
+        import edge. When several modules share the basename, keep the one whose
+        directory best matches the test's directory under tests/; skip ties so a
+        shared name like utils.py does not link every copy.
+        """
+
+        candidates: dict[tuple[str, str], list[tuple[str, str]]] = {}
+        for row in self.conn.execute(
+            """
+            SELECT t.id AS test_id, t.path AS test_path, m.id AS module_id, m.path AS module_path
+            FROM files AS t
+            JOIN files AS m ON m.name = substr(t.name, 6)
+            WHERE substr(t.name, 1, 5) = 'test_'
+              AND t.path LIKE 'tests/%'
+              AND m.path NOT LIKE 'tests/%'
+              AND m.path NOT LIKE '%/tests/%'
+            """
+        ):
+            key = (str(row["test_id"]), str(row["test_path"]))
+            candidates.setdefault(key, []).append((str(row["module_id"]), str(row["module_path"])))
+        rows: list[tuple[str, str]] = []
+        for (test_id, test_path), modules in candidates.items():
+            if len(modules) == 1:
+                rows.append((test_id, modules[0][0]))
+                continue
+            test_dirs = PurePosixPath(test_path).parts[1:-1]
+            scores = [
+                (_shared_dir_suffix(test_dirs, path), module_id) for module_id, path in modules
+            ]
+            best = max(score for score, _ in scores)
+            winners = [module_id for score, module_id in scores if score == best]
+            if best > 0 and len(winners) == 1:
+                rows.append((test_id, winners[0]))
+        if rows:
+            self.conn.executemany(
+                """
+                INSERT INTO file_edges(source_file_id, target_file_id, relation, weight)
+                VALUES(?, ?, 'named_test', 1)
+                ON CONFLICT(source_file_id, target_file_id, relation) DO NOTHING
+                """,
+                rows,
+            )
+
+    def _link_test_mentions(self) -> None:
+        """Link tests whose text names a module by dotted name or repo path.
+
+        Covers CLI and subprocess tests that the name pairing misses. Reads each
+        test file once per rebuild; skips files that cannot be read.
+        """
+
+        root_dir = self.metadata(raise_if_empty=False).get("root_dir")
+        if not root_dir:
+            return
+        modules: dict[str, str] = {}
+        for row in self.conn.execute(
+            "SELECT id, path FROM files WHERE path NOT LIKE 'tests/%' AND path NOT LIKE '%/tests/%'"
+        ):
+            rel = str(row["path"])
+            if not rel.endswith(".py"):
+                continue
+            modules[rel] = str(row["id"])
+            dotted = rel[:-3].replace("/", ".")
+            if dotted.endswith(".__init__"):
+                dotted = dotted[: -len(".__init__")]
+            modules.setdefault(dotted, str(row["id"]))
+        rows: list[tuple[str, str, str, int]] = []
+        for test in self.conn.execute("SELECT id, path FROM files WHERE path LIKE 'tests/%'"):
+            try:
+                text = (Path(root_dir) / str(test["path"])).read_text(
+                    encoding="utf-8", errors="ignore"
+                )
+            except OSError:
+                continue
+            hits: dict[str, int] = {}
+            for token in _TOKEN.findall(text):
+                target = modules.get(token)
+                if target is not None:
+                    hits[target] = hits.get(target, 0) + 1
+            for target, count in hits.items():
+                rows.append((str(test["id"]), target, "mentions", count))
+        if rows:
+            self.conn.executemany(
+                """
+                INSERT INTO file_edges(source_file_id, target_file_id, relation, weight)
+                VALUES(?, ?, ?, ?)
+                ON CONFLICT(source_file_id, target_file_id, relation) DO NOTHING
+                """,
+                rows,
+            )
 
     def begin_bulk_lexical_write(self) -> None:
         if self._lexical_trigger_sql is not None:
@@ -353,16 +506,6 @@ class ProjectIndex:
         self._commit()
         return symbol_ids
 
-    def cleanup_orphan_edges(self) -> None:
-        self.conn.execute(
-            """
-            DELETE FROM edges
-             WHERE source NOT IN (SELECT id FROM entities)
-                OR target NOT IN (SELECT id FROM entities)
-            """
-        )
-        self._commit()
-
     def cleanup_removed_symbol_edges(self, symbol_ids: Sequence[str]) -> None:
         unique = sorted(set(symbol_ids))
         for offset in range(0, len(unique), 400):
@@ -405,3 +548,15 @@ class ProjectIndex:
 
     def optimize(self) -> None:
         self.conn.execute("PRAGMA optimize")
+
+
+def _shared_dir_suffix(test_dirs: tuple[str, ...], module_path: str) -> int:
+    """Count trailing directory names shared by a test and a module path."""
+
+    module_dirs = PurePosixPath(module_path).parts[:-1]
+    count = 0
+    for test_part, module_part in zip(reversed(test_dirs), reversed(module_dirs), strict=False):
+        if test_part != module_part:
+            break
+        count += 1
+    return count

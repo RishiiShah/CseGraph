@@ -77,6 +77,14 @@ def test_diagnostics_do_not_reject_content_that_fits_the_budget(tmp_path: Path):
     assert payload["slices"][0]["symbol"] == "greet"
 
 
+def test_simple_definition_names_do_not_override_relationship_requests():
+    from csegraph._core.retrieval.adaptive import _plan_mode
+
+    assert _plan_mode("Explain callers", "understand", "greet") == "structural"
+    assert _plan_mode("Explain callers", "understand", "callers") == "lexical"
+    assert _plan_mode("Explain test_value", "understand", "test_value") == "lexical"
+
+
 def test_retrieval_caps_scale_with_task_shape_and_repository_size():
     definition = derive_retrieval_caps(
         ContextRequest(task="Explain greet", target="greet", token_budget=800),
@@ -206,6 +214,35 @@ def test_removed_request_options_are_rejected_by_the_type(tmp_path: Path):
             task="Explain greet",
             response_mode="legacy-v3",
         )
+
+
+def test_structural_flow_request_offers_graph_continuation(tmp_path: Path):
+    repo, db = _repo(tmp_path)
+
+    payload = to_dict(
+        ContextService(db).retrieve(
+            ContextRequest(
+                repo=str(repo),
+                task="Trace the data flow around greet",
+                target="greet",
+            )
+        )
+    )
+
+    assert payload["next"]["tool"] == "csegraph_graph"
+    assert payload["next"]["arguments"]["node"] == "symbol::app.py::function::greet"
+
+
+def test_definition_request_has_no_graph_continuation(tmp_path: Path):
+    repo, db = _repo(tmp_path)
+
+    payload = to_dict(
+        ContextService(db).retrieve(
+            ContextRequest(repo=str(repo), task="Explain greet", target="greet")
+        )
+    )
+
+    assert "next" not in payload
 
 
 def test_ambiguous_response_has_standard_continuation_shape(tmp_path: Path):

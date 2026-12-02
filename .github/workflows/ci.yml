@@ -7,6 +7,7 @@ on:
       - master
       - feature
       - feature/**
+      - feat/**
 
 permissions:
   contents: read
@@ -34,6 +35,7 @@ jobs:
               ".vscode/",
               "dist/",
               "build/",
+              "rust/target/",
               "csegraph-vscode/node_modules/",
               "csegraph-vscode/out/",
           )
@@ -76,6 +78,42 @@ jobs:
           assert Path("csegraph-vscode/package.json").exists()
           PY
 
+  rust:
+    name: Native runtime (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+      - run: cargo fmt --manifest-path rust/Cargo.toml --check
+      - run: cargo test --manifest-path rust/Cargo.toml --locked
+      - run: cargo clippy --manifest-path rust/Cargo.toml --locked --all-targets -- -D warnings
+      - run: cargo build --manifest-path rust/Cargo.toml --locked
+      - run: node --test npm/pack.test.mjs
+        env:
+          CSEGRAPH_TEST_BINARY: ${{ github.workspace }}/rust/target/debug/csegraph-native
+
+  rust-windows-package:
+    name: Native npm package (Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+      - run: cargo build --manifest-path rust/Cargo.toml --locked
+      - run: node --test npm/pack.test.mjs
+        env:
+          CSEGRAPH_TEST_BINARY: ${{ github.workspace }}/rust/target/debug/csegraph-native.exe
+
   python:
     name: Python 3.13 package and build
     runs-on: ubuntu-latest
@@ -114,7 +152,7 @@ jobs:
           assert project_dists == ["csegraph"], project_dists
           import csegraph
           from csegraph import ContextService
-          assert csegraph.__version__ == "2.0.1"
+          assert csegraph.__version__ == "2.1.0"
           assert ContextService is not None
           PY
 
@@ -310,8 +348,13 @@ jobs:
 
       - name: Install benchmark dependencies
         run: |
-          python -m pip install --upgrade pip -e ".[test,benchmark]"
+          python -m pip install --upgrade pip -e ".[test]"
           npm install --global pyright@1.1.407
+
+      - name: Run both context contracts against frozen task scope
+        run: |
+          python tools/run_context_scope_benchmark.py --fail-on-gates --output benchmark_results/context_scope_auto.json
+          python tools/run_context_scope_benchmark.py --source-mode always --fail-on-gates --output benchmark_results/context_scope_always.json
 
       - name: Run adaptive retrieval PR gates
         run: |
@@ -328,7 +371,10 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: adaptive-pr-benchmark
-          path: benchmark_results/adaptive_pr.json
+          path: |
+            benchmark_results/adaptive_pr.json
+            benchmark_results/context_scope_auto.json
+            benchmark_results/context_scope_always.json
           if-no-files-found: error
 
   vscode:
