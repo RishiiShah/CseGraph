@@ -49,7 +49,9 @@ otherwise symbol outlines (at most 40 entries per file; the rest appear as
 strings, capped at 20; extra paths count in `more` and `omitted`. Traversal stops
 after 200 files and sets `traversal_limited`. Counts describe discovered paths, not
 an exhaustive dependency inventory. `forms` counts returned code, outline, and
-reference entries. Statuses add `needs_target`, `index_required`, and `refresh_required`.
+reference entries. An `ambiguous` target returns only `candidates` and a `next` retry;
+no target is guessed or packed. Statuses add `needs_target`, `index_required`, and
+`refresh_required`.
 The complete response fits the requested budget. Under pressure, omission paths
 can become a count, and advisory fields can be cleared with their names recorded
 in `metadata_omitted`. `tokens` counts the complete response. `source_mode="never"`

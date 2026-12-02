@@ -103,6 +103,14 @@ def render_file_context_markdown(payload: dict[str, Any]) -> str:
             else:
                 lines.append(f"- `{item.get('path', '')}`: {item.get('reason', '')}")
         lines.append("")
+    next_action = payload.get("next")
+    if next_action:
+        lines.extend(["## Next", "", f"- Tool: `{next_action.get('tool', '')}`"])
+        if next_action.get("arguments"):
+            lines.append(f"- Arguments: `{json.dumps(next_action['arguments'], sort_keys=True)}`")
+        if next_action.get("reason"):
+            lines.append(f"- Reason: {terse_prose(next_action['reason'])}")
+        lines.append("")
     if payload.get("metadata_omitted"):
         lines.extend([f"Metadata omitted: {', '.join(payload['metadata_omitted'])}", ""])
     for item in payload.get("missing") or []:

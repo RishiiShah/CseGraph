@@ -102,8 +102,22 @@ class FileContextService:
                     started=started,
                 )
 
-            # Ambiguous: still pack the top candidate so the agent gets files now,
-            # and list the alternatives so it can re-target.
+            if not resolved:
+                # Never guess: packing the top candidate spends the budget on code that
+                # is often unrelated. Return the alternatives so the agent can re-target.
+                return self._envelope(
+                    request,
+                    status="ambiguous",
+                    candidates=candidates,
+                    budget=budget,
+                    started=started,
+                    next_action={
+                        "tool": "csegraph_context",
+                        "arguments": {"contract": "file"},
+                        "reason": "Retry with one candidate ID as target.",
+                    },
+                )
+
             seed = ranked[0]
             file_id = _file_id_for(index, str(seed["id"]))
             target_code = (
@@ -129,11 +143,9 @@ class FileContextService:
                     index=index,
                     include_code=request.source_mode != "never",
                 )
-            status = packed["status"] if resolved else "ambiguous"
             return self._envelope(
                 request,
-                status=status,
-                candidates=[] if resolved else candidates,
+                status=packed["status"],
                 budget=budget,
                 started=started,
                 target={

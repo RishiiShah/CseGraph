@@ -201,7 +201,10 @@ fn file_contract_returns_candidates_for_ambiguous_symbols() {
     let value = file_context(&repo.0, "Edit run", Some("run"), 800, true).unwrap();
     assert_eq!(value["status"], "ambiguous");
     assert_eq!(value["candidates"].as_array().unwrap().len(), 2);
-    assert_eq!(value["target"]["path"], "a.py");
+    assert!(value["target"].is_null());
+    assert!(value["files"].as_array().unwrap().is_empty());
+    assert_eq!(value["next"]["tool"], "csegraph_context");
+    assert_eq!(value["next"]["arguments"]["contract"], "file");
     let inferred = file_context(&repo.0, "Edit run", None, 800, false).unwrap();
     assert_eq!(inferred["status"], "ambiguous");
     assert_eq!(inferred["candidates"].as_array().unwrap().len(), 2);
@@ -436,7 +439,7 @@ fn file_contract_returns_candidates_for_multiple_task_symbols() {
     fs::write(repo.0.join("b.py"), "def beta(): pass\n").unwrap();
     let result = file_context(&repo.0, "Compare alpha and beta", None, 2000, false).unwrap();
     assert_eq!(result["status"], "ambiguous");
-    assert_eq!(result["target"]["id"], result["candidates"][0]["id"]);
+    assert!(result["target"].is_null());
     assert_eq!(result["candidates"].as_array().unwrap().len(), 2);
 }
 
@@ -447,7 +450,7 @@ fn file_contract_returns_candidates_for_ambiguous_fts_matches() {
     fs::write(repo.0.join("cache_b.py"), "def second(): pass\n").unwrap();
     let result = file_context(&repo.0, "Inspect cache", None, 2000, false).unwrap();
     assert_eq!(result["status"], "ambiguous");
-    assert_eq!(result["target"]["id"], result["candidates"][0]["id"]);
+    assert!(result["target"].is_null());
     assert_eq!(result["candidates"].as_array().unwrap().len(), 2);
 }
 

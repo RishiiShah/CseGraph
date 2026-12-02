@@ -374,14 +374,29 @@ pub fn file_context(
                 candidates
                     .push(json!({"id":format!("symbol::{path}::{kind}::{name}"),"path":path}));
             }
-            let Some((path, _, name, start, end)) = rows.first() else {
+            if rows.is_empty() {
                 return Err(error);
-            };
-            let mut value = context_current(connection, task, path, 16384, false)?;
-            value["target"]["name"] = json!(name);
-            value["target"]["lines"] = json!([start, end]);
-            value["status"] = json!("ambiguous");
-            value
+            }
+            // Never guess: packing the top candidate spends the budget on code that is
+            // often unrelated. Return the alternatives so the agent can re-target.
+            let mut value = json!({"schema_version":"csegraph-context-v6", "status":"ambiguous", "task":task, "token_budget":budget, "tokens":0, "target":null, "forms":{"code":0,"outline":0,"reference":0}, "files":[], "references":[], "more":{"count":0,"by_distance":{}}, "omitted":[], "candidates":candidates, "warnings":[], "next":{"tool":"csegraph_context","arguments":{"contract":"file"},"reason":"Retry with one candidate ID as target."}, "timings_ms":{"total":0}, "graph_complete":false});
+            value["timings_ms"]["total"] = json!(started.elapsed().as_secs_f64() * 1000.0);
+            let mut omitted = Vec::new();
+            for (field, empty) in [("task", Value::Null), ("candidates", json!([]))] {
+                if measure(&mut value)? <= budget {
+                    break;
+                }
+                value[field] = empty;
+                omitted.push(field);
+                value["metadata_omitted"] = json!(omitted);
+            }
+            if measure(&mut value)? > budget {
+                return Err(io::Error::new(
+                    ErrorKind::InvalidInput,
+                    "metadata exceeds budget",
+                ));
+            }
+            return Ok(value);
         }
         Err(error)
             if error.kind() == ErrorKind::NotFound
