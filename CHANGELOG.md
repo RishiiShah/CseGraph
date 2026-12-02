@@ -2,7 +2,20 @@
 
 All notable changes to CseGraph are recorded here.
 
-## Unreleased
+## 2.1.0
+
+### Upgrading from 2.0.1
+
+- Run `csegraph index` once. The index schema is now `csegraph-sqlite-v13`;
+  existing indexes report `index_required` and there is no migration.
+- `context` returns `csegraph-context-v6` (file contract) by default. Pass
+  `--contract symbol` (`contract="symbol"` in MCP) for the 2.0.1 v5 shape.
+- In git repositories, only files in the git index are indexed.
+
+### License
+
+- CseGraph is now licensed under the Apache License 2.0. Releases up to and
+  including 2.0.1 remain available under the MIT License.
 
 ### Changed
 

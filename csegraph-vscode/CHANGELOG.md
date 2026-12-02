@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.1.0
+
+- Aligned the extension release with CseGraph CLI 2.1.0.
+- Licensed under the Apache License 2.0.
+
 ## 2.0.1
 
 - Aligned the extension release with CseGraph CLI 2.0.1.
