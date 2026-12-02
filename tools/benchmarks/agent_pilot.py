@@ -40,7 +40,8 @@ CSEGRAPH = "/tmp/cg_venv/bin/csegraph"
 MODEL = "haiku"
 RUN_TIMEOUT = 900
 CONTEXT_BUDGET = 2000
-ARMS = ("plain", "cegraph_context")
+# CseGraph binary used for each context arm; --alt-csegraph adds "cegraph_context_alt".
+BINARIES = {"cegraph_context": CSEGRAPH}
 
 
 def _replace(rel: str, old: str, new: str) -> Callable[[Path], None]:
@@ -277,6 +278,88 @@ def test_cli_help_still_works():
     },
 }
 
+# Harder click tasks: the symptom is reported far from the root cause, or the change spans files.
+SUITES["click_hard"] = {
+    "envvar-split": {
+        "source": SANDBOX / "click",
+        "prompt": (
+            "An option declared with multiple=True and an envvar now receives a single value when "
+            "the environment variable holds several: X='foo bar baz' gives ('foo bar baz',) instead "
+            "of ('foo', 'bar', 'baz'). Find the root cause and fix it. Do not edit tests."
+        ),
+        "seed": _replace(
+            "src/click/types.py",
+            'return (rv or "").split(self.envvar_list_splitter)',
+            "return [rv] if rv else []",
+        ),
+        "test_hint": CLICK_HINT,
+        "hidden_path": "tests/hidden_check.py",
+        "hidden_cmd": CLICK_HIDDEN,
+        "own_cmd": CLICK_OWN,
+        "hidden": """import click
+from click.testing import CliRunner
+
+
+def test_multiple_option_envvar_splits():
+    @click.command()
+    @click.option("--arg", multiple=True, envvar="X")
+    def cmd(arg):
+        click.echo("|".join(arg))
+
+    assert CliRunner().invoke(cmd, [], env={"X": "foo bar baz"}).output == "foo|bar|baz\\n"
+
+
+def test_variadic_argument_envvar_splits():
+    @click.command()
+    @click.argument("arg", envvar="X", nargs=-1)
+    def cmd(arg):
+        click.echo("|".join(arg))
+
+    assert CliRunner().invoke(cmd, [], env={"X": "a b"}).output == "a|b\\n"
+""",
+    },
+    "star-args-order": {
+        "source": SANDBOX / "click",
+        "prompt": (
+            "A command with a variadic argument followed by two regular arguments assigns the "
+            "last two values in reverse: invoking it with 's1 s2 x y' gives d1='y', d2='x' instead "
+            "of d1='x', d2='y'. Find the root cause and fix it. Do not edit tests."
+        ),
+        "seed": _replace(
+            "src/click/parser.py", "        rv[spos + 1 :] = reversed(rv[spos + 1 :])\n", ""
+        ),
+        "test_hint": CLICK_HINT,
+        "hidden_path": "tests/hidden_check.py",
+        "hidden_cmd": CLICK_HIDDEN,
+        "own_cmd": CLICK_OWN,
+        "hidden": """import click
+from click.testing import CliRunner
+
+
+def test_trailing_arguments_keep_order():
+    @click.command()
+    @click.argument("src", nargs=-1)
+    @click.argument("d1")
+    @click.argument("d2")
+    def cmd(src, d1, d2):
+        click.echo(f"{'|'.join(src)} {d1} {d2}")
+
+    assert CliRunner().invoke(cmd, ["s1", "s2", "x", "y"]).output == "s1|s2 x y\\n"
+
+
+def test_single_trailing_argument():
+    @click.command()
+    @click.argument("src", nargs=-1)
+    @click.argument("dst")
+    def cmd(src, dst):
+        click.echo(f"{'|'.join(src)} {dst}")
+
+    assert CliRunner().invoke(cmd, ["a", "b", "c"]).output == "a|b c\\n"
+""",
+    },
+    "join-options-count": SUITES["click"]["join-options-count"],
+}
+
 FILE_PROMPT_NOTE = ""
 
 
@@ -430,9 +513,9 @@ def _claude(repo: Path, prompt: str, settings: Path, transcript: Path) -> dict[s
     return record
 
 
-def _index(repo: Path) -> dict[str, Any]:
+def _index(repo: Path, binary: str) -> dict[str, Any]:
     proc = subprocess.run(
-        [CSEGRAPH, "index", "."],
+        [binary, "index", "."],
         cwd=repo,
         capture_output=True,
         text=True,
@@ -443,9 +526,9 @@ def _index(repo: Path) -> dict[str, Any]:
     return {"ok": proc.returncode == 0, "tail": (proc.stdout + proc.stderr)[-200:]}
 
 
-def _context_pack(repo: Path, task: str) -> tuple[str, dict[str, Any]]:
+def _context_pack(repo: Path, task: str, binary: str) -> tuple[str, dict[str, Any]]:
     proc = subprocess.run(
-        [CSEGRAPH, "context", task, "--format", "markdown", "--token-budget", str(CONTEXT_BUDGET)],
+        [binary, "context", task, "--format", "markdown", "--token-budget", str(CONTEXT_BUDGET)],
         cwd=repo,
         capture_output=True,
         text=True,
@@ -471,9 +554,9 @@ def run_once(
         spec["seed"](repo)
         _commit_seed(repo)
         record: dict[str, Any] = {"task": task, "arm": arm}
-        if arm == "cegraph_context":
-            record["index"] = _index(repo)
-            pack, info = _context_pack(repo, spec["prompt"])
+        if arm in BINARIES:
+            record["index"] = _index(repo, BINARIES[arm])
+            pack, info = _context_pack(repo, spec["prompt"], BINARIES[arm])
             record["context_pack"] = info
             suffix = (
                 f"\nCseGraph context (auto-retrieved, token budget {CONTEXT_BUDGET}):\n{pack}\n"
@@ -496,7 +579,7 @@ def run_once(
 
 def summarize(runs: list[dict[str, Any]]) -> dict[str, dict[str, float]]:
     out: dict[str, dict[str, float]] = {}
-    for arm in ARMS:
+    for arm in ("plain", *BINARIES):
         rows = [r for r in runs if r["arm"] == arm and "agent" in r]
         if not rows:
             continue
@@ -515,14 +598,31 @@ def summarize(runs: list[dict[str, Any]]) -> dict[str, dict[str, float]]:
                 (r.get("context_pack", {}).get("chars", 0)) for r in rows
             ),
         }
-    if "plain" in out and "cegraph_context" in out:
-        base, test = out["plain"], out["cegraph_context"]
-        out["delta_vs_plain_pct"] = {
-            k: round(100.0 * (test[k] - base[k]) / base[k], 1)
-            for k in ("ctx_sum_mean", "ctx_peak_mean", "tool_chars_mean", "cost_mean")
-            if base[k]
-        }
+    base = out.get("plain")
+    for arm in BINARIES:
+        test = out.get(arm)
+        if base and test:
+            key = "delta_vs_plain_pct" if arm == "cegraph_context" else f"delta_{arm}_vs_plain_pct"
+            out[key] = {
+                k: round(100.0 * (test[k] - base[k]) / base[k], 1)
+                for k in ("ctx_sum_mean", "ctx_peak_mean", "tool_chars_mean", "cost_mean")
+                if base[k]
+            }
     return out
+
+
+def _version(binary: str) -> str:
+    """Version of the csegraph package installed next to a console script."""
+    python = Path(binary).with_name("python")
+    proc = subprocess.run(
+        [str(python), "-c", "import csegraph; print(csegraph.__version__)"],
+        cwd=tempfile.gettempdir(),
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    return proc.stdout.strip() or "unknown"
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -534,12 +634,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--dry-run", action="store_true", help="judge seeded fixtures only; no model calls"
     )
+    parser.add_argument(
+        "--alt-csegraph",
+        help="second csegraph binary; adds a cegraph_context_alt arm that uses it",
+    )
     args = parser.parse_args(argv)
+    if args.alt_csegraph:
+        BINARIES["cegraph_context_alt"] = args.alt_csegraph
     transcripts = RESULTS / f"transcripts_v10_{args.suite}"
     runs: list[dict[str, Any]] = []
     for repeat in range(args.repeats):
         for task in SUITES[args.suite]:
-            for arm in ARMS:
+            for arm in ("plain", *BINARIES):
                 run_id = f"{task}__{arm}__{repeat}"
                 record = run_once(args.suite, task, arm, run_id, transcripts, args.dry_run)
                 record["repeat"] = repeat
@@ -554,6 +660,7 @@ def main(argv: list[str] | None = None) -> int:
                 "suite": args.suite,
                 "model": MODEL,
                 "context_budget": CONTEXT_BUDGET,
+                "csegraph_versions": {arm: _version(b) for arm, b in BINARIES.items()},
                 "dry_run": args.dry_run,
                 "summary": summary,
                 "runs": runs,
