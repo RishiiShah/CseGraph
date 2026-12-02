@@ -25,11 +25,11 @@ try {
   copyFileSync(new URL('./launcher.cjs', import.meta.url), join(launcher, 'bin', 'csegraph.cjs'));
   chmodSync(join(launcher, 'bin', 'csegraph.cjs'), 0o755);
   writeFileSync(join(native, 'package.json'), JSON.stringify({
-    name: `@csegraph/native-${platform}`, version,
+    name: `@csegraph/native-${platform}`, version, license: 'Apache-2.0',
     os: [process.platform], cpu: [process.arch], files: ['bin'],
   }, null, 2));
   writeFileSync(join(launcher, 'package.json'), JSON.stringify({
-    name: 'csegraph-native-experimental', version,
+    name: 'csegraph-native-experimental', version, license: 'Apache-2.0',
     bin: { csegraph: 'bin/csegraph.cjs', 'csegraph-native': 'bin/csegraph.cjs' },
     optionalDependencies: Object.fromEntries(supported.map(target => [`@csegraph/native-${target}`, version])),
     engines: { node: '>=18' },
