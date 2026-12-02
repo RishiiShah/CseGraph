@@ -356,6 +356,19 @@ def _resolve_graph_node(
         """,
         (candidate,),
     ).fetchall()
+    if not matches:
+        # Methods are stored as ``Class.method``; symbol_lookup also maps the bare name.
+        matches = index.conn.execute(
+            """
+            SELECT s.id, f.path, s.start_line FROM symbol_lookup AS l
+            JOIN symbols AS s ON s.id = l.symbol_id
+            JOIN files AS f ON f.id = s.file_id
+            WHERE l.lookup_name = ?
+            ORDER BY s.start_line, s.id
+            LIMIT 6
+            """,
+            (candidate,),
+        ).fetchall()
     if len(matches) > 1:
         listed = ", ".join(f"{row['path']}:{row['start_line']}" for row in matches[:5])
         raise ValueError(

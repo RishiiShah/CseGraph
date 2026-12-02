@@ -22,6 +22,7 @@ from csegraph._core.index.resolution import (
     _normalized_import_records,
     _references_for,
     _resolve_call_target,
+    _resolved_edge,
     _TargetResolution,
     _test_references_for,
     _with_occurrence_keys,
@@ -442,13 +443,7 @@ def _insert_edges(
                     target = resolution.target
                     if target and target != symbol.node_id:
                         src, tgt = (target, symbol.node_id) if reverse else (symbol.node_id, target)
-                        edge_rows.append(
-                            _edge(
-                                src,
-                                tgt,
-                                relation,
-                            )
-                        )
+                        edge_rows.append(_resolved_edge(src, tgt, relation, resolution))
                     for reference in references:
                         occurrence_rows.append(
                             _edge_occurrence(
@@ -478,11 +473,7 @@ def _insert_edges(
                     references = _test_references_for(symbol, call)
                     if target and target != symbol.node_id:
                         edge_rows.append(
-                            _edge(
-                                target,
-                                symbol.node_id,
-                                "tested_by",
-                            )
+                            _resolved_edge(target, symbol.node_id, "tested_by", resolution)
                         )
                     for reference in references:
                         occurrence_rows.append(
@@ -506,8 +497,11 @@ def _insert_edges(
             INSERT INTO edges(source, target, relation, confidence, confidence_tier)
             VALUES(?, ?, ?, ?, ?)
             ON CONFLICT(source, target, relation) DO UPDATE SET
-                confidence = excluded.confidence,
-                confidence_tier = excluded.confidence_tier
+                confidence_tier = CASE
+                    WHEN excluded.confidence >= edges.confidence THEN excluded.confidence_tier
+                    ELSE edges.confidence_tier
+                END,
+                confidence = MAX(edges.confidence, excluded.confidence)
             """,
             edge_rows,
         )
