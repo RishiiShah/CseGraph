@@ -24,6 +24,8 @@
     - Native returns 7-10 files per target; Python returns the target plus direct relations only (108/123 queries).
     - Native ignores task kind: inspect, caller, and test tasks return the same files.
     - Native labels some symbol calls as `imports` where Python reports `calls` (54 files).
+    - Python infers receiver and re-exported module calls to uniquely named members
+      (`INFERRED`, 0.6) and resolves bare method names in `graph`; native does neither.
 - [x] Verify indexing and refresh preserve data and expose incomplete results.
 - [ ] Package standalone binaries for supported platforms through npm.
   - [x] Generate launcher and host-specific packages with offline local install tests.
