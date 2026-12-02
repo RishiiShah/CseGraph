@@ -9,6 +9,10 @@ Arms:
   plain          agent with plain tools only.
   cegraph_context  same tools; harness runs 'csegraph context <task> --format markdown
                  --token-budget ${2000}' and prepends the output to the prompt.
+  cegraph_context_alt  same, with a second csegraph binary (--alt-csegraph).
+  codegraph_context  same, with colbymchenry/codegraph: 'codegraph init . --local-only'
+                 then 'codegraph context <task> --format markdown' (--codegraph).
+Packs are labelled "Repository context" in the prompt so no arm names its tool.
 Each run: fresh temp copy + seed, CseGraph index (cegraph arm only), claude -p with
 --permission-mode bypassPermissions and pilot_guard.py as the only gate, then judge.
 Runs use the logged-in claude.ai plan (ANTHROPIC_API_KEY unset for the child).
@@ -42,6 +46,8 @@ RUN_TIMEOUT = 900
 CONTEXT_BUDGET = 2000
 # CseGraph binary used for each context arm; --alt-csegraph adds "cegraph_context_alt".
 BINARIES = {"cegraph_context": CSEGRAPH}
+# Arms whose binary is colbymchenry/codegraph instead of csegraph (--codegraph).
+CODEGRAPH_ARMS: set[str] = set()
 
 
 def _replace(rel: str, old: str, new: str) -> Callable[[Path], None]:
@@ -513,28 +519,38 @@ def _claude(repo: Path, prompt: str, settings: Path, transcript: Path) -> dict[s
     return record
 
 
-def _index(repo: Path, binary: str) -> dict[str, Any]:
+def _tool_env(repo: Path) -> dict[str, str]:
+    return dict(_env(repo), CODEGRAPH_TELEMETRY="0", DO_NOT_TRACK="1")
+
+
+def _index(repo: Path, binary: str, codegraph: bool = False) -> dict[str, Any]:
+    argv = [binary, "init", ".", "--local-only"] if codegraph else [binary, "index", "."]
     proc = subprocess.run(
-        [binary, "index", "."],
+        argv,
         cwd=repo,
         capture_output=True,
         text=True,
         timeout=600,
         check=False,
-        env=_env(repo),
+        env=_tool_env(repo),
     )
     return {"ok": proc.returncode == 0, "tail": (proc.stdout + proc.stderr)[-200:]}
 
 
-def _context_pack(repo: Path, task: str, binary: str) -> tuple[str, dict[str, Any]]:
+def _context_pack(
+    repo: Path, task: str, binary: str, codegraph: bool = False
+) -> tuple[str, dict[str, Any]]:
+    argv = [binary, "context", task, "--format", "markdown"]
+    if not codegraph:
+        argv += ["--token-budget", str(CONTEXT_BUDGET)]
     proc = subprocess.run(
-        [binary, "context", task, "--format", "markdown", "--token-budget", str(CONTEXT_BUDGET)],
+        argv,
         cwd=repo,
         capture_output=True,
         text=True,
         timeout=300,
         check=False,
-        env=_env(repo),
+        env=_tool_env(repo),
     )
     pack = proc.stdout.strip()
     return pack, {"ok": proc.returncode == 0 and bool(pack), "chars": len(pack)}
@@ -555,14 +571,11 @@ def run_once(
         _commit_seed(repo)
         record: dict[str, Any] = {"task": task, "arm": arm}
         if arm in BINARIES:
-            record["index"] = _index(repo, BINARIES[arm])
-            pack, info = _context_pack(repo, spec["prompt"], BINARIES[arm])
+            codegraph = arm in CODEGRAPH_ARMS
+            record["index"] = _index(repo, BINARIES[arm], codegraph)
+            pack, info = _context_pack(repo, spec["prompt"], BINARIES[arm], codegraph)
             record["context_pack"] = info
-            suffix = (
-                f"\nCseGraph context (auto-retrieved, token budget {CONTEXT_BUDGET}):\n{pack}\n"
-                if pack
-                else ""
-            )
+            suffix = f"\nRepository context (auto-retrieved):\n{pack}\n" if pack else ""
         else:
             suffix = ""
         if dry_run:
@@ -611,11 +624,16 @@ def summarize(runs: list[dict[str, Any]]) -> dict[str, dict[str, float]]:
     return out
 
 
-def _version(binary: str) -> str:
-    """Version of the csegraph package installed next to a console script."""
+def _version(binary: str, codegraph: bool = False) -> str:
+    """Version of the csegraph package installed next to a console script, or codegraph's."""
     python = Path(binary).with_name("python")
+    argv = (
+        [binary, "version"]
+        if codegraph
+        else [str(python), "-c", "import csegraph; print(csegraph.__version__)"]
+    )
     proc = subprocess.run(
-        [str(python), "-c", "import csegraph; print(csegraph.__version__)"],
+        argv,
         cwd=tempfile.gettempdir(),
         capture_output=True,
         text=True,
@@ -638,9 +656,16 @@ def main(argv: list[str] | None = None) -> int:
         "--alt-csegraph",
         help="second csegraph binary; adds a cegraph_context_alt arm that uses it",
     )
+    parser.add_argument(
+        "--codegraph",
+        help="colbymchenry/codegraph CLI; adds a codegraph_context arm (init + context pack)",
+    )
     args = parser.parse_args(argv)
     if args.alt_csegraph:
         BINARIES["cegraph_context_alt"] = args.alt_csegraph
+    if args.codegraph:
+        BINARIES["codegraph_context"] = args.codegraph
+        CODEGRAPH_ARMS.add("codegraph_context")
     transcripts = RESULTS / f"transcripts_v10_{args.suite}"
     runs: list[dict[str, Any]] = []
     for repeat in range(args.repeats):
@@ -660,7 +685,9 @@ def main(argv: list[str] | None = None) -> int:
                 "suite": args.suite,
                 "model": MODEL,
                 "context_budget": CONTEXT_BUDGET,
-                "csegraph_versions": {arm: _version(b) for arm, b in BINARIES.items()},
+                "csegraph_versions": {
+                    arm: _version(b, arm in CODEGRAPH_ARMS) for arm, b in BINARIES.items()
+                },
                 "dry_run": args.dry_run,
                 "summary": summary,
                 "runs": runs,
