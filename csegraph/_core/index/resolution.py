@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import builtins
 from collections import defaultdict
 from dataclasses import dataclass
 from hashlib import blake2b
@@ -13,6 +14,50 @@ from csegraph._core.languages.types import ParsedFile, ParsedImport, ParsedRefer
 from csegraph._core.text.compression import compact_json
 
 _EXTRACTED = "EXTRACTED"
+_INFERRED = "INFERRED"
+_INFERRED_CONFIDENCE = 0.6
+# Member names shared by built-in Python and JavaScript types. A call such as
+# ``data.get()`` usually targets one of these, not the single repo method named ``get``.
+_COMMON_MEMBER_NAMES = (
+    frozenset(
+        name for kind in (dict, list, str, set, bytes, tuple, int, float) for name in dir(kind)
+    )
+    | frozenset(dir(builtins))
+    | frozenset(
+        {
+            "apply",
+            "bind",
+            "call",
+            "catch",
+            "close",
+            "emit",
+            "filter",
+            "find",
+            "forEach",
+            "get",
+            "has",
+            "includes",
+            "log",
+            "map",
+            "on",
+            "open",
+            "push",
+            "read",
+            "reduce",
+            "run",
+            "send",
+            "set",
+            "slice",
+            "some",
+            "splice",
+            "start",
+            "stop",
+            "then",
+            "toString",
+            "write",
+        }
+    )
+)
 
 
 @dataclass(frozen=True)
@@ -287,8 +332,30 @@ def _resolve_call_target(
                 members,
             )
 
+    unique = _unique_member_target(symbol, symbol_by_name)
+    if unique is not None:
+        return unique
     status = "ambiguous" if len(candidates) > 1 else "unresolved"
     return _TargetResolution(None, status, "unbound_name", tuple(candidates))
+
+
+def _unique_member_target(
+    symbol: str,
+    symbol_by_name: Mapping[str, Sequence[str]],
+) -> Optional[_TargetResolution]:
+    """Infer a call target when its member name has exactly one definition in the repo.
+
+    Covers receiver calls (``runner.isolated_filesystem()``) and module attributes that
+    reach a definition through a re-export (``pkg.style()``). Common container and
+    string method names are skipped because they usually belong to external objects.
+    """
+    member = symbol.rsplit(".", 1)[-1]
+    if not member or member.startswith("__") or member in _COMMON_MEMBER_NAMES:
+        return None
+    candidates = tuple(sorted(set(symbol_by_name.get(member, []))))
+    if len(candidates) != 1:
+        return None
+    return _TargetResolution(candidates[0], "inferred", "unique_name", candidates)
 
 
 def _candidates_in_file(
@@ -306,6 +373,18 @@ def _candidates_in_file(
             if node_to_file_node.get(node_id) == file_id
         }
     )
+
+
+def _resolved_edge(
+    source: str,
+    target: str,
+    relation: str,
+    resolution: _TargetResolution,
+) -> tuple:
+    """Edge row whose tier records whether the target was inferred from a unique name."""
+    if resolution.status == "inferred":
+        return _edge(source, target, relation, _INFERRED_CONFIDENCE, _INFERRED)
+    return _edge(source, target, relation)
 
 
 def _edge(

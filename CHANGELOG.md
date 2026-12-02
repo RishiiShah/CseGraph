@@ -9,6 +9,12 @@ All notable changes to CseGraph are recorded here.
 - File contract (`csegraph-context-v6`): an ambiguous target now returns only
   `candidates` and a `next` retry instead of packing the top-ranked guess. In a
   45-run agent pilot, the guessed code was unrelated to the task every time.
+- Calls through a receiver (`runner.isolated_filesystem()`) or a module attribute
+  that reaches a definition through a re-export (`pkg.style()`) now resolve when
+  the member name has exactly one definition in the repository. These edges are
+  `INFERRED` with confidence 0.6; names shared with built-in types are skipped.
+- `graph` resolves a bare method name (`cert_verify`) when exactly one method has
+  that name; more than one still returns `ambiguous`.
 - Native default `context` contract is now `symbol` (`csegraph-context-v5`,
   800-token budget): target slice only. Select `--contract file` (`contract=file`)
   for `csegraph-context-v6` with a 2000-token budget. Sandbox lookup: same
