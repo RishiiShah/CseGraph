@@ -91,7 +91,7 @@ def test_reference_fanout_cap_reports_count_by_distance(tmp_path: Path):
     assert packed["status"] == "partial"
 
 
-def test_ambiguous_target_packs_top_candidate_and_lists_alternatives(tmp_path: Path):
+def test_ambiguous_target_lists_candidates_without_guessing(tmp_path: Path):
     repo = tmp_path / "repo"
     repo.mkdir()
     (repo / "one.py").write_text("def main():\n    return 1\n")
@@ -102,9 +102,13 @@ def test_ambiguous_target_packs_top_candidate_and_lists_alternatives(tmp_path: P
         ContextRequest(task="Edit main", repo=str(repo), target="main")
     )
     assert payload["status"] == "ambiguous"
-    assert payload["target"] is not None
+    assert payload["target"] is None
+    assert payload["files"] == []
+    assert payload["references"] == []
     assert len(payload["candidates"]) == 2
     assert {c["path"] for c in payload["candidates"]} == {"one.py", "two.py"}
+    assert payload["next"]["tool"] == "csegraph_context"
+    assert payload["next"]["arguments"] == {"contract": "file"}
 
 
 def test_refresh_attaches_file_context_for_changed_files(tmp_path: Path):
