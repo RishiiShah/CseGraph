@@ -35,11 +35,17 @@ class RefreshResult:
     warnings: List[str] = field(default_factory=list)
     dependents_expanded: int = 0
     dependents_cap_hit: bool = False
+    impacted_files: List[str] = field(default_factory=list)
+    context: Optional["ContextResponse"] = None
+    # csegraph-context-v6 for the changed files: whole files, outlines, references.
+    file_context: Optional[Dict[str, Any]] = None
     timings_ms: Dict[str, float] = field(default_factory=dict)
+    token_budget: Optional[int] = field(default=None, repr=False)
 
 
 class ContextStatus(str, Enum):
     READY = "ready"
+    PARTIAL = "partial"
     AMBIGUOUS = "ambiguous"
     INSUFFICIENT = "insufficient"
     INDEX_REQUIRED = "index_required"
@@ -52,9 +58,12 @@ class ContextRequest:
     repo: Optional[str] = None
     target: Optional[str] = None
     task_kind: str = "auto"
-    token_budget: int = 800
+    # None resolves per contract: 2000 for "file", 800 for "symbol".
+    # ContextService is the symbol (v5) engine; the CLI and MCP select "file" explicitly.
+    token_budget: Optional[int] = None
     source_mode: str = "auto"
     diagnostic: bool = False
+    contract: str = "symbol"
 
 
 @dataclass

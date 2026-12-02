@@ -1,4 +1,4 @@
-"""Repo-local path policy (assert_repo_local_path / assert_safe_db_path).
+"""Repo-local path policy (assert_repo_local_path).
 
 CseGraph keeps indexes, exports, and MCP ``db`` paths inside the repository tree
 so artifacts stay with the project and agents do not write to shared OS temp dirs.
@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from csegraph._core.core.paths import assert_repo_local_path, assert_safe_db_path
+from csegraph._core.core.paths import assert_repo_local_path
 
 
 def test_scratch_path_under_repo_is_allowed(tmp_path):
@@ -24,7 +24,7 @@ def test_scratch_path_under_repo_is_allowed(tmp_path):
     scratch_db = repo / ".scratch" / "csegraph" / "index.db"
     scratch_db.parent.mkdir(parents=True)
 
-    resolved = assert_safe_db_path(scratch_db, repo)
+    resolved = assert_repo_local_path(scratch_db, repo, "Database")
 
     assert resolved == scratch_db.resolve()
 

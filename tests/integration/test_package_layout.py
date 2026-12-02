@@ -1,9 +1,9 @@
 import json
 import os
 import re
-import site
 import subprocess
 import sys
+import sysconfig
 from pathlib import Path
 
 try:
@@ -21,8 +21,6 @@ CORE_LANGUAGE_DEPENDENCIES = [
     "tree-sitter-typescript>=0.23",
     "tree-sitter-javascript>=0.23",
 ]
-
-BENCHMARK_DEPENDENCIES = ["tiktoken>=0.13,<1"]
 
 
 def _pyproject_data(path: Path) -> dict:
@@ -52,12 +50,12 @@ def _create_test_venv(path: Path) -> None:
                     / ("python.exe" if sys.platform.startswith("win") else "python")
                 ),
                 "-c",
-                "import site; print(site.getsitepackages()[0])",
+                "import sysconfig; print(sysconfig.get_path('purelib'))",
             ],
             text=True,
         ).strip()
     )
-    parent_site_packages = Path(site.getsitepackages()[0])
+    parent_site_packages = Path(sysconfig.get_path("purelib"))
     excluded_prefixes = (
         "pip",
         "csegraph",
@@ -71,7 +69,7 @@ def _create_test_venv(path: Path) -> None:
         target = child_site_packages / entry.name
         if target.exists():
             continue
-        target.symlink_to(entry)
+        target.symlink_to(entry, target_is_directory=entry.is_dir())
 
 
 def test_one_distribution_package_layout_and_versions():
@@ -81,13 +79,12 @@ def test_one_distribution_package_layout_and_versions():
     root_project = pyproject["project"]
 
     assert root_project["name"] == "csegraph"
-    assert root_project["version"] == "2.0.1"
+    assert root_project["version"] == "2.1.0"
     assert root_project["readme"] == "README.md"
     assert root_project["requires-python"] == ">=3.10"
     assert root_project["dependencies"] == CORE_RUNTIME_DEPENDENCIES + CORE_LANGUAGE_DEPENDENCIES
     optional_deps = root_project.get("optional-dependencies", {})
-    assert set(optional_deps) == {"test", "dev", "benchmark"}
-    assert optional_deps["benchmark"] == BENCHMARK_DEPENDENCIES
+    assert set(optional_deps) == {"test", "dev"}
     assert all("watchfiles" not in dependency for dependency in optional_deps["dev"])
     assert "context engine" in root_project["description"]
     assert root_project["scripts"] == {"csegraph": "csegraph._cli.main:main"}
@@ -397,6 +394,7 @@ def test_release_hardening_files_and_vscode_audit_override():
         "CHANGELOG.md",
         "RELEASE.md",
         "SUPPORT.md",
+        "README.md",
         "docs/architecture.md",
         "docs/benchmarks.md",
     ]
@@ -415,12 +413,18 @@ def test_release_hardening_files_and_vscode_audit_override():
     assert ci_workflow.count("- name: Install ripgrep") == 2
 
     package_json = json.loads((repo_root / "csegraph-vscode" / "package.json").read_text())
-    assert package_json["overrides"] == {"tmp": "^0.2.6"}
+    assert package_json["overrides"]["tmp"] == "^0.2.6"
+    assert package_json["overrides"]["@vscode/vsce"]["minimatch"] == "^11.0.1"
 
     lock = json.loads((repo_root / "csegraph-vscode" / "package-lock.json").read_text())
-    tmp_version = lock["packages"]["node_modules/tmp"]["version"]
-    major, minor, patch = (int(part) for part in tmp_version.split("."))
-    assert (major, minor, patch) >= (0, 2, 6)
+    # vsce 4.x no longer pulls in tmp, so the entry may be absent.
+    # When present, it must meet the audit floor.
+    tmp_entry = lock["packages"].get("node_modules/tmp")
+    if tmp_entry is not None:
+        major, minor, patch = (int(part) for part in tmp_entry["version"].split("."))
+        assert (major, minor, patch) >= (0, 2, 6)
+    minimatch_version = lock["packages"]["node_modules/minimatch"]["version"]
+    assert int(minimatch_version.split(".")[0]) >= 11
 
 
 def test_release_workflow_uses_shared_nightly_corpus_and_v2_baseline():

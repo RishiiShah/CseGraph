@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import json
+import builtins
 from collections import defaultdict
 from dataclasses import dataclass
 from hashlib import blake2b
@@ -11,8 +11,53 @@ from typing import Dict, List, Mapping, Optional, Sequence
 from csegraph._core.index.lookups import _LazyModuleLookup
 from csegraph._core.index.repository import ProjectIndex
 from csegraph._core.languages.types import ParsedFile, ParsedImport, ParsedReference, ParsedSymbol
+from csegraph._core.text.compression import compact_json
 
 _EXTRACTED = "EXTRACTED"
+_INFERRED = "INFERRED"
+_INFERRED_CONFIDENCE = 0.6
+# Member names shared by built-in Python and JavaScript types. A call such as
+# ``data.get()`` usually targets one of these, not the single repo method named ``get``.
+_COMMON_MEMBER_NAMES = (
+    frozenset(
+        name for kind in (dict, list, str, set, bytes, tuple, int, float) for name in dir(kind)
+    )
+    | frozenset(dir(builtins))
+    | frozenset(
+        {
+            "apply",
+            "bind",
+            "call",
+            "catch",
+            "close",
+            "emit",
+            "filter",
+            "find",
+            "forEach",
+            "get",
+            "has",
+            "includes",
+            "log",
+            "map",
+            "on",
+            "open",
+            "push",
+            "read",
+            "reduce",
+            "run",
+            "send",
+            "set",
+            "slice",
+            "some",
+            "splice",
+            "start",
+            "stop",
+            "then",
+            "toString",
+            "write",
+        }
+    )
+)
 
 
 @dataclass(frozen=True)
@@ -207,7 +252,7 @@ def _edge_occurrence(
         source_text,
         resolution.status,
         resolution.strategy,
-        json.dumps(list(resolution.candidates), sort_keys=True),
+        compact_json(list(resolution.candidates)),
     )
 
 
@@ -226,29 +271,6 @@ def _with_occurrence_keys(rows: Sequence[tuple]) -> List[tuple]:
 
 def _module_to_file_id(index: ProjectIndex) -> Dict[str, str]:
     return _LazyModuleLookup(index)
-
-
-def _pick_call_target(
-    symbol: str,
-    current_file_id: str,
-    symbol_by_name: Dict[str, List[str]],
-    node_to_file_node: Dict[str, str],
-    node_kind_by_id: Dict[str, str],
-    preferred_file_ids: Sequence[str] | None = None,
-) -> Optional[str]:
-    del node_kind_by_id
-    candidates = sorted(set(symbol_by_name.get(symbol, [])))
-    local = [node_id for node_id in candidates if node_to_file_node.get(node_id) == current_file_id]
-    if len(local) == 1:
-        return local[0]
-
-    preferred = set(preferred_file_ids or ())
-    explicitly_imported = [
-        node_id for node_id in candidates if node_to_file_node.get(node_id) in preferred
-    ]
-    if len(explicitly_imported) == 1:
-        return explicitly_imported[0]
-    return None
 
 
 def _resolve_call_target(
@@ -288,8 +310,52 @@ def _resolve_call_target(
     if len(bound) > 1:
         return _TargetResolution(None, "ambiguous", "explicit_import", bound)
 
+    namespace, separator, member = symbol.partition(".")
+    if separator and "." not in member:
+        members = tuple(
+            sorted(
+                {
+                    node_id
+                    for binding in bindings_by_local.get(namespace, [])
+                    if binding.binding_kind in {"module", "namespace"}
+                    for node_id in _candidates_in_file(
+                        member, binding.resolved_file_id, symbol_by_name, node_to_file_node
+                    )
+                }
+            )
+        )
+        if members:
+            return _TargetResolution(
+                members[0] if len(members) == 1 else None,
+                "resolved" if len(members) == 1 else "ambiguous",
+                "module_member",
+                members,
+            )
+
+    unique = _unique_member_target(symbol, symbol_by_name)
+    if unique is not None:
+        return unique
     status = "ambiguous" if len(candidates) > 1 else "unresolved"
     return _TargetResolution(None, status, "unbound_name", tuple(candidates))
+
+
+def _unique_member_target(
+    symbol: str,
+    symbol_by_name: Mapping[str, Sequence[str]],
+) -> Optional[_TargetResolution]:
+    """Infer a call target when its member name has exactly one definition in the repo.
+
+    Covers receiver calls (``runner.isolated_filesystem()``) and module attributes that
+    reach a definition through a re-export (``pkg.style()``). Common container and
+    string method names are skipped because they usually belong to external objects.
+    """
+    member = symbol.rsplit(".", 1)[-1]
+    if not member or member.startswith("__") or member in _COMMON_MEMBER_NAMES:
+        return None
+    candidates = tuple(sorted(set(symbol_by_name.get(member, []))))
+    if len(candidates) != 1:
+        return None
+    return _TargetResolution(candidates[0], "inferred", "unique_name", candidates)
 
 
 def _candidates_in_file(
@@ -307,6 +373,18 @@ def _candidates_in_file(
             if node_to_file_node.get(node_id) == file_id
         }
     )
+
+
+def _resolved_edge(
+    source: str,
+    target: str,
+    relation: str,
+    resolution: _TargetResolution,
+) -> tuple:
+    """Edge row whose tier records whether the target was inferred from a unique name."""
+    if resolution.status == "inferred":
+        return _edge(source, target, relation, _INFERRED_CONFIDENCE, _INFERRED)
+    return _edge(source, target, relation)
 
 
 def _edge(

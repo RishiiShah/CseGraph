@@ -1,10 +1,12 @@
 import shutil
+import sqlite3
 import subprocess
 
 import pytest
 
-from csegraph._core.discovery import is_discoverable_rel_path, iter_discoverable_rel_paths
+from csegraph._core.discovery import iter_discoverable_rel_paths
 from csegraph._core.ignore import load_ignore_filter, recurse_submodules_enabled
+from csegraph._core.index.services import IndexService, RefreshService
 from csegraph._core.languages.registry import registry
 
 
@@ -38,6 +40,60 @@ def test_staged_uncommitted_file_is_discoverable(tmp_path):
 
     ignore = load_ignore_filter(tmp_path)
     assert "wip.py" in list(iter_discoverable_rel_paths(tmp_path, ignore=ignore))
+
+
+def test_empty_git_index_does_not_discover_untracked_files(tmp_path):
+    _git(tmp_path, "init")
+    (tmp_path / "local.py").write_text("x = 1\n", encoding="utf-8")
+
+    ignore = load_ignore_filter(tmp_path)
+    assert list(iter_discoverable_rel_paths(tmp_path, ignore=ignore)) == []
+
+
+def test_empty_git_index_honors_explicit_include(tmp_path):
+    _git(tmp_path, "init")
+    (tmp_path / "local.py").write_text("x = 1\n")
+    (tmp_path / ".csegraphinclude").write_text("local.py\n")
+    ignore = load_ignore_filter(tmp_path)
+    assert list(iter_discoverable_rel_paths(tmp_path, ignore=ignore)) == ["local.py"]
+
+
+@pytest.mark.parametrize("operation", ["index", "refresh", "explicit_refresh"])
+@pytest.mark.parametrize("failure", ["timeout", "oserror", "nonzero"])
+def test_git_listing_failure_preserves_existing_index(tmp_path, monkeypatch, operation, failure):
+    _git(tmp_path, "init")
+    source = tmp_path / "tracked.py"
+    source.write_text("def original():\n    return 1\n")
+    _git(tmp_path, "add", "tracked.py")
+    db = tmp_path / ".csegraph" / "index.db"
+    IndexService(db).index(tmp_path)
+    source.write_text("def changed():\n    return 2\n")
+    run = subprocess.run
+
+    def fail_listing(cmd, **kwargs):
+        if cmd[:2] == ["git", "ls-files"]:
+            if failure == "timeout":
+                raise subprocess.TimeoutExpired(cmd, 10)
+            if failure == "oserror":
+                raise OSError("git unavailable")
+            return subprocess.CompletedProcess(cmd, 1, b"", b"listing failed")
+        return run(cmd, **kwargs)
+
+    monkeypatch.setattr("csegraph._core.ignore.subprocess.run", fail_listing)
+    expected = {
+        "timeout": subprocess.TimeoutExpired,
+        "oserror": OSError,
+        "nonzero": subprocess.CalledProcessError,
+    }[failure]
+    with pytest.raises(expected):
+        if operation == "index":
+            IndexService(db).index(tmp_path)
+        else:
+            RefreshService(db).refresh([source] if operation == "explicit_refresh" else None)
+
+    with sqlite3.connect(db) as conn:
+        assert conn.execute("SELECT path FROM files").fetchall() == [("tracked.py",)]
+        assert conn.execute("SELECT name FROM symbols").fetchall() == [("original",)]
 
 
 def test_non_git_repo_walks_untracked(tmp_path):
@@ -96,14 +152,14 @@ def test_registry_iter_files_skips_untracked_in_git_repo(tmp_path):
         ("draft.py", False),
     ],
 )
-def test_is_discoverable_rel_path(tmp_path, rel, expected):
+def test_tracked_files_only_are_discoverable(tmp_path, rel, expected):
     _git(tmp_path, "init")
     (tmp_path / "tracked.py").write_text("x = 1\n", encoding="utf-8")
     (tmp_path / "draft.py").write_text("y = 2\n", encoding="utf-8")
     _git(tmp_path, "add", "tracked.py")
 
     ignore = load_ignore_filter(tmp_path)
-    assert is_discoverable_rel_path(rel, ignore) is expected
+    assert (rel in set(iter_discoverable_rel_paths(tmp_path, ignore=ignore))) is expected
 
 
 def _git_repo_with_submodule(tmp_path):
@@ -236,3 +292,28 @@ def test_git_takes_precedence_over_svn_marker(tmp_path):
     assert ignore.git_repo
     assert ignore.vcs == "git"
     assert not ignore.svn_repo
+
+
+def test_index_warns_when_only_untracked_sources_exist(tmp_path):
+    _git(tmp_path, "init")
+    (tmp_path / "local.py").write_text("x = 1\n", encoding="utf-8")
+    (tmp_path / "notes.txt").write_text("hi\n", encoding="utf-8")
+
+    result = IndexService(tmp_path / ".csegraph" / "index.db").index(tmp_path)
+
+    assert result.files_indexed == 0
+    assert len(result.warnings) == 1
+    assert "1 untracked source files" in result.warnings[0]
+    assert "local.py" in result.warnings[0]
+
+
+def test_index_does_not_warn_when_tracked_files_exist(tmp_path):
+    _git(tmp_path, "init")
+    (tmp_path / "tracked.py").write_text("x = 1\n", encoding="utf-8")
+    _git(tmp_path, "add", "tracked.py")
+    (tmp_path / "local.py").write_text("y = 2\n", encoding="utf-8")
+
+    result = IndexService(tmp_path / ".csegraph" / "index.db").index(tmp_path)
+
+    assert result.files_indexed == 1
+    assert result.warnings == []

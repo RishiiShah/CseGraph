@@ -2,6 +2,77 @@
 
 All notable changes to CseGraph are recorded here.
 
+## Unreleased
+
+### Changed
+
+- File contract (`csegraph-context-v6`): an ambiguous target now returns only
+  `candidates` and a `next` retry instead of packing the top-ranked guess. In a
+  45-run agent pilot, the guessed code was unrelated to the task every time.
+- Calls through a receiver (`runner.isolated_filesystem()`) or a module attribute
+  that reaches a definition through a re-export (`pkg.style()`) now resolve when
+  the member name has exactly one definition in the repository. These edges are
+  `INFERRED` with confidence 0.6; names shared with built-in types are skipped.
+- `graph` resolves a bare method name (`cert_verify`) when exactly one method has
+  that name; more than one still returns `ambiguous`.
+- Native default `context` contract is now `symbol` (`csegraph-context-v5`,
+  800-token budget): target slice only. Select `--contract file` (`contract=file`)
+  for `csegraph-context-v6` with a 2000-token budget. Sandbox lookup: same
+  correctness (75/96 each), 309 vs 1233 response tokens per correct answer.
+- Native index schema is `PRAGMA user_version = 14`. Upgrading from 13 rebuilds
+  symbols once on next `index` or refresh; this removes duplicate symbol rows from
+  `typing.overload` stubs.
+- Native symbol extraction skips `@overload` stubs; only the implementation is indexed.
+- Native discovery canonicalizes each parent directory once, not each file.
+- Index schema is now `csegraph-sqlite-v13` (adds `file_edges`). Existing indexes
+  report `index_required`; run `csegraph index` once. There is no migration.
+- Git repositories discover only files in the git index; an empty index discovers
+  nothing, and `index` warns when untracked source files were skipped.
+- `csegraph install` no longer adds files Git already tracks (such as a shared
+  `CLAUDE.md`) to `.gitignore`; `--no-gitignore` skips the `.gitignore` update.
+- `named_test` links pick the module whose directory matches the test's and skip
+  ambiguous basenames instead of linking every same-named file.
+- Benchmarks run only on `sandbox/` repositories and `benchmarks/fixtures/`.
+  The `benchmark` install extra, which was empty, is removed.
+
+### Added
+
+- Added `file_context` to refresh results and file-level test links
+  (`named_test`, `mentions`).
+- Added bidirectional two-hop cascade expansion to impact and structural
+  retrieval, including cascade distance in diagnostics.
+- Added pushed `context` slices and `impacted_files` to refresh results, so a
+  database update and its relevant retrieval happen in one call.
+- Added user-facing ATSE-1000 terse prose and internal ATE-1000 compaction.
+
+### Changed
+
+- Reduced exact-target ambiguity thresholds and increased default role
+  selection so retrieval returns cascading callers instead of a single match.
+
+### Fixed
+
+- Refresh removes rows for a dependent deleted from disk but not listed in the
+  changed paths, and tolerates unreadable dependents.
+- Preserve pushed context for deletions, mixed changes, and concurrent refresh
+  reuse, including a revision published just before lease acquisition.
+- Preserve dependent context when symbols are removed or renamed inside a
+  surviving file or dependents connect only through file imports, including reused
+  refresh results.
+- Report dependent refresh overflow only when another dependent is omitted.
+- Continue dependent refresh through files containing only imports; expand
+  inferred dispatch and registration references at deeper retrieval hops.
+- Preserve direct relationship roles, honor explicit one-hop requests, and keep
+  requested dependencies alongside relevant tests within slice limits.
+- Skip oversized source slices without hiding smaller context; report missing
+  source and reject invalid refresh token budgets before writes.
+- Preserve quoted whitespace, code blocks, signatures, and symbol names during
+  ATSE/ATE compression.
+- Preserve stopword symbol names in path summaries, keep decorator roles
+  consistent across retrieval paths, and bound cumulative expansion relationships.
+- Offer the `csegraph_graph` continuation for structural wording such as flow,
+  routing, dispatch, and registration, not only graph, path, and architecture.
+
 ## 2.0.1
 
 ### Fixed

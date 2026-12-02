@@ -22,10 +22,26 @@ TOOLS: list[Tool] = [
     ),
     Tool(
         name="csegraph_refresh",
-        description="Atomically refresh changed files in an existing repository index.",
+        description=(
+            "Atomically refresh changed files and return cascading impacted context, "
+            "so no follow-up context query is required."
+        ),
         inputSchema={
             "type": "object",
-            "properties": {"repo": _REPO},
+            "properties": {
+                "repo": _REPO,
+                "task": {
+                    "type": "string",
+                    "description": "Optional task used to prioritize pushed context.",
+                },
+                "token_budget": {
+                    "type": "integer",
+                    "minimum": 256,
+                    "maximum": 16384,
+                    "default": 1600,
+                    "description": "Maximum tokens for the complete refresh response, including metadata.",
+                },
+            },
             "required": ["repo"],
             "additionalProperties": False,
         },
@@ -52,7 +68,8 @@ TOOLS: list[Tool] = [
     Tool(
         name="csegraph_context",
         description=(
-            "Primary adaptive retrieval. Returns the compact csegraph-context-v5 contract."
+            "Primary retrieval. File contract v6 groups task-selected code and outlines by file "
+            "within a token budget. Use contract=symbol for legacy v5."
         ),
         inputSchema={
             "type": "object",
@@ -68,12 +85,19 @@ TOOLS: list[Tool] = [
                     "enum": ["auto", "edit", "understand", "review", "test-impact"],
                     "default": "auto",
                 },
+                "contract": {
+                    "type": "string",
+                    "enum": ["file", "symbol"],
+                    "default": "file",
+                    "description": "file: csegraph-context-v6. symbol: legacy csegraph-context-v5.",
+                },
                 "token_budget": {
                     "type": "integer",
                     "minimum": 256,
                     "maximum": 16384,
-                    "default": 800,
-                    "description": "Hard whole-response token budget.",
+                    "description": (
+                        "Hard whole-response token budget. Default 2000 (file), 800 (symbol)."
+                    ),
                 },
                 "source_mode": {
                     "type": "string",
@@ -83,7 +107,7 @@ TOOLS: list[Tool] = [
                 "diagnostic": {
                     "type": "boolean",
                     "default": False,
-                    "description": "Include retrieval diagnostics within the token budget.",
+                    "description": "Include diagnostics for the symbol contract within the token budget.",
                 },
             },
             "required": ["task", "repo"],

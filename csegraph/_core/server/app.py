@@ -37,6 +37,34 @@ def _validate_tool_arguments(name: str, arguments: dict[str, Any]) -> None:
     missing = sorted(set(schema.get("required") or ()) - set(arguments))
     if missing:
         raise ValueError(f"Missing required arguments for {name}: {', '.join(missing)}")
+    for key, value in arguments.items():
+        _validate_value(name, key, value, schema["properties"][key])
+
+
+_JSON_TYPES: dict[str, type | tuple[type, ...]] = {
+    "string": str,
+    "integer": int,
+    "boolean": bool,
+    "array": list,
+    "object": dict,
+}
+
+
+def _validate_value(tool: str, key: str, value: Any, spec: dict[str, Any]) -> None:
+    expected = spec.get("type")
+    if expected in _JSON_TYPES:
+        ok = isinstance(value, _JSON_TYPES[expected])
+        if expected == "integer" and isinstance(value, bool):
+            ok = False
+        if not ok:
+            raise ValueError(f"{tool}.{key} must be of type {expected}")
+    if "enum" in spec and value not in spec["enum"]:
+        raise ValueError(f"{tool}.{key} must be one of: {', '.join(map(str, spec['enum']))}")
+    if expected == "integer":
+        if "minimum" in spec and value < spec["minimum"]:
+            raise ValueError(f"{tool}.{key} must be at least {spec['minimum']}")
+        if "maximum" in spec and value > spec["maximum"]:
+            raise ValueError(f"{tool}.{key} must be at most {spec['maximum']}")
 
 
 def _handle_tool(
@@ -49,8 +77,11 @@ def _handle_tool(
     del host_platform
     if name not in CORE_MCP_TOOL_NAMES:
         raise ValueError(f"Unknown tool: {name}")
-    if bound_repo and "repo" not in arguments:
-        arguments = {**arguments, "repo": bound_repo}
+    if bound_repo:
+        if "repo" not in arguments:
+            arguments = {**arguments, "repo": bound_repo}
+        elif Path(arguments["repo"]).resolve() != Path(bound_repo).resolve():
+            raise ValueError(f"This server is bound to {bound_repo}; repo cannot differ.")
     _validate_tool_arguments(name, arguments)
     return _dispatch_tool(name, arguments)
 
@@ -66,7 +97,13 @@ def _dispatch_tool(name: str, arguments: dict[str, Any]) -> Any:
         from csegraph._core.retrieval.freshness import FreshnessCoordinator
 
         repo = arguments["repo"]
-        return to_dict(FreshnessCoordinator(_db_path(repo)).explicit_refresh(repo))
+        return to_dict(
+            FreshnessCoordinator(_db_path(repo)).explicit_refresh(
+                repo,
+                task=arguments.get("task"),
+                token_budget=arguments.get("token_budget", 1600),
+            )
+        )
 
     if name == "csegraph_minimal":
         from csegraph._core.retrieval.minimal import MinimalService
@@ -82,21 +119,23 @@ def _dispatch_tool(name: str, arguments: dict[str, Any]) -> Any:
     if name == "csegraph_context":
         from csegraph._core.core.models import ContextRequest
         from csegraph._core.retrieval.context import ContextService
+        from csegraph._core.retrieval.file_context import FileContextService
 
         repo = arguments["repo"]
-        return to_dict(
-            ContextService(_db_path(repo)).retrieve(
-                ContextRequest(
-                    repo=repo,
-                    task=arguments["task"],
-                    target=arguments.get("target"),
-                    task_kind=arguments.get("task_kind", "auto"),
-                    token_budget=arguments.get("token_budget", 800),
-                    source_mode=arguments.get("source_mode", "auto"),
-                    diagnostic=arguments.get("diagnostic", False),
-                )
-            )
+        contract = arguments.get("contract", "file")
+        request = ContextRequest(
+            repo=repo,
+            task=arguments["task"],
+            target=arguments.get("target"),
+            task_kind=arguments.get("task_kind", "auto"),
+            token_budget=arguments.get("token_budget"),
+            source_mode=arguments.get("source_mode", "auto"),
+            diagnostic=arguments.get("diagnostic", False),
+            contract=contract,
         )
+        if contract == "file":
+            return FileContextService(_db_path(repo)).retrieve(request)
+        return to_dict(ContextService(_db_path(repo)).retrieve(request))
 
     if name == "csegraph_graph":
         from csegraph._core.graph.queries import GraphQueryService

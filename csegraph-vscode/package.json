@@ -2,7 +2,7 @@
   "name": "csegraph-vscode",
   "displayName": "CseGraph",
   "description": "Code graph context for coding agents - index, refresh, inspect, and retrieve context from VS Code.",
-  "version": "2.0.1",
+  "version": "2.1.0",
   "publisher": "rishiishah",
   "icon": "media/icon.png",
   "author": "Rishabh Shah, Hitanshu Oza",
@@ -124,10 +124,13 @@
   "devDependencies": {
     "@types/node": "^26.1.1",
     "@types/vscode": "^1.85.0",
-    "@vscode/vsce": "^3.9.2",
+    "@vscode/vsce": "^4.1.0",
     "typescript": "^5.9.0"
   },
   "overrides": {
+    "@vscode/vsce": {
+      "minimatch": "^11.0.1"
+    },
     "tmp": "^0.2.6"
   }
 }

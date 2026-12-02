@@ -20,11 +20,22 @@ class StatusService:
 
         index = ProjectIndex(self.db_path)
         try:
-            index.initialize_schema()
             meta = index.metadata()
             conn = index.conn
 
             repo_root = meta["root_dir"]
+            if meta.get("schema_version") != SCHEMA_VERSION:
+                return StatusResult(
+                    schema_version=meta.get("schema_version", ""),
+                    total_nodes=0,
+                    total_edges=0,
+                    total_files=0,
+                    languages=[],
+                    parse_error_count=0,
+                    created_at=_epoch_to_iso(meta.get("created_at")),
+                    updated_at=_epoch_to_iso(meta.get("updated_at")),
+                    warnings=_build_warnings(meta, repo_root),
+                )
             total_files = conn.execute("SELECT count(*) FROM files").fetchone()[0]
             total_symbols = conn.execute("SELECT count(*) FROM symbols").fetchone()[0]
             total_nodes = total_files + total_symbols

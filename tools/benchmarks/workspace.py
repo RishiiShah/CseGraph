@@ -58,13 +58,10 @@ def benchmark_workspace_hygiene(path: Path) -> dict[str, Any]:
 
 
 def _benchmark_copy_ignore(directory: str, names: Sequence[str]) -> set[str]:
-    base = Path(directory)
     return {
         name
         for name in names
-        if _is_benchmark_artifact_path((base / name).relative_to(base))
-        or name in BENCHMARK_ARTIFACT_NAMES
-        or name.endswith(BENCHMARK_ARTIFACT_SUFFIXES)
+        if name in BENCHMARK_ARTIFACT_NAMES or name.endswith(BENCHMARK_ARTIFACT_SUFFIXES)
     }
 
 
@@ -84,6 +81,14 @@ def prepare_benchmark_repository(
 ) -> PreparedRepository:
     requested = (repo_root / repository.path).resolve()
     if requested.is_dir():
+        allowed = (
+            (repo_root / "sandbox").resolve(),
+            (repo_root / "benchmarks" / "fixtures").resolve(),
+        )
+        if not any(requested.is_relative_to(base) and requested != base for base in allowed):
+            raise ValueError(
+                f"Repository {repository.path!r} resolves outside sandbox or fixtures."
+            )
         observed = (
             _fixture_revision(requested)
             if repository.url == "fixture://local"

@@ -32,6 +32,9 @@ node_modules/
 csegraph-vscode/out/
 *.vsix
 
+# Rust
+rust/target/
+
 # IDEs
 .idea/
 .vscode/

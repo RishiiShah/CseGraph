@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-SCHEMA_VERSION = "csegraph-sqlite-v12"
-SCHEMA_USER_VERSION = 12
+SCHEMA_VERSION = "csegraph-sqlite-v13"
+SCHEMA_USER_VERSION = 13
 
 SCHEMA_DDL = """
 PRAGMA foreign_keys = ON;
@@ -103,6 +103,16 @@ CREATE TABLE IF NOT EXISTS edge_occurrences (
     resolution_status TEXT NOT NULL DEFAULT 'resolved',
     resolution_strategy TEXT,
     candidate_targets TEXT
+) WITHOUT ROWID;
+
+-- File-level knowledge graph: one row per (file, file, relation) with the number
+-- of underlying symbol edges or imports. Rebuilt set-based after every graph write.
+CREATE TABLE IF NOT EXISTS file_edges (
+    source_file_id TEXT NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+    target_file_id TEXT NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+    relation TEXT NOT NULL,
+    weight INTEGER NOT NULL DEFAULT 1,
+    PRIMARY KEY (source_file_id, target_file_id, relation)
 ) WITHOUT ROWID;
 
 CREATE TABLE IF NOT EXISTS summaries (
@@ -256,6 +266,8 @@ CREATE INDEX IF NOT EXISTS idx_edge_occurrences_source_file
 CREATE INDEX IF NOT EXISTS idx_edge_occurrences_enclosing_symbol
     ON edge_occurrences(enclosing_symbol_id)
     WHERE enclosing_symbol_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_file_edges_target
+    ON file_edges(target_file_id, relation);
 CREATE INDEX IF NOT EXISTS idx_refresh_leases_expiry
     ON refresh_leases(expires_at);
 """

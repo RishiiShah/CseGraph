@@ -44,14 +44,14 @@ jobs:
 
       - name: Install csegraph editable
         run: |
-          python -m pip install -e ".[test,benchmark]"
+          python -m pip install -e ".[test]"
           npm install --global pyright@1.1.407
 
       - name: Run Python release verification
         run: |
           python -m pytest tests/ -q
           python -m compileall -q csegraph tools csegraph-vscode
-          csegraph index . --json
+          csegraph index benchmarks/fixtures/adaptive_pr --json
 
       - name: Prepare previous release baseline
         id: previous_release
@@ -210,8 +210,8 @@ jobs:
           sdists = sorted(Path("dist").glob("csegraph-*.tar.gz"))
           assert len(wheels) == 1, wheels
           assert wheels[0].stat().st_size <= 175 * 1024, wheels[0].stat().st_size
-          index_path = Path(".csegraph/index.db")
-          assert index_path.stat().st_size <= 40 * 1024 * 1024, index_path.stat().st_size
+          index_path = Path("benchmarks/fixtures/adaptive_pr/.csegraph/index.db")
+          assert index_path.is_file(), index_path
           assert len(sdists) == 1, sdists
           with zipfile.ZipFile(wheels[0]) as wheel:
               wheel_names = wheel.namelist()

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
 import sys
 from dataclasses import replace
@@ -27,7 +28,7 @@ from tools.adaptive_benchmark import (
 from tools.benchmarks import agent as benchmark_agent
 from tools.benchmarks.agent import AgentScenarioPolicy, RepositoryAgent, RepositoryAgentProfile
 from tools.benchmarks.models import BenchmarkPermittedRange
-from tools.benchmarks.reporting import _diagnostic_measurement_budget, _evaluate_v2_result
+from tools.benchmarks.reporting import _evaluate_v2_result
 from tools.benchmarks.sandbox import SANDBOX_REPOSITORIES, validate_sandbox_manifest
 from tools.generate_sandbox_stress_corpus import generate_sandbox_corpora
 from tools.run_adaptive_retrieval_benchmark import (
@@ -36,6 +37,9 @@ from tools.run_adaptive_retrieval_benchmark import (
 from tools.run_adaptive_retrieval_benchmark import (
     main as run_adaptive_benchmark,
 )
+
+# The repository agent inventories files with ripgrep; CI installs it.
+requires_rg = pytest.mark.skipif(shutil.which("rg") is None, reason="ripgrep (rg) not installed")
 
 
 def test_bounded_ripgrep_search_sorts_paths_before_truncating(
@@ -68,6 +72,7 @@ def test_bounded_ripgrep_search_sorts_paths_before_truncating(
     assert recorded[recorded.index("--sort") + 1] == "path"
 
 
+@requires_rg
 def test_repository_agent_does_not_use_hidden_target_and_records_tool_trace(tmp_path: Path):
     repo = tmp_path / "repo"
     repo.mkdir()
@@ -96,19 +101,7 @@ def test_repository_agent_does_not_use_hidden_target_and_records_tool_trace(tmp_
     assert result.usage["tool_calls"] >= result.usage["query_count"]
 
 
-def test_diagnostic_measurement_budget_scales_with_content_budget():
-    task = AdaptiveBenchmarkTask(
-        id="budgeted",
-        repo="sandbox/tiny",
-        commit="0" * 40,
-        category="cross-file",
-        task="Trace callers",
-    )
-
-    assert _diagnostic_measurement_budget(task, 1440) >= 2880
-
-
-def test_benchmark_precision_accepts_role_scoped_impact_context():
+def test_benchmark_precision_rejects_unjudged_role_scoped_context():
     task = AdaptiveBenchmarkTask(
         id="impact",
         repo="fixture",
@@ -127,9 +120,10 @@ def test_benchmark_precision_accepts_role_scoped_impact_context():
         ],
     }
 
-    assert _evaluate_v2_result(task, result, adaptive=True)["precision"] == 1.0
+    assert _evaluate_v2_result(task, result, adaptive=True)["precision"] == 0.5
 
 
+@requires_rg
 def test_repository_agent_uses_explicit_visible_editor_target(tmp_path: Path):
     repo = tmp_path / "repo"
     repo.mkdir()
@@ -176,6 +170,7 @@ def test_repository_agent_profile_controls_query_and_read_budgets():
     assert RepositoryAgent is not None
 
 
+@requires_rg
 def test_repository_agent_reads_only_bounded_source_windows(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
@@ -437,7 +432,7 @@ def test_benchmark_task_preserves_agent_budget_and_visible_context():
             "tasks": [
                 {
                     "id": "budgeted",
-                    "repo": "fixture",
+                    "repo": "sandbox/fixture",
                     "commit": "a" * 40,
                     "category": "definition",
                     "task": "Explain greet",
@@ -450,7 +445,7 @@ def test_benchmark_task_preserves_agent_budget_and_visible_context():
                 }
             ],
         }
-        | {"repositories": {"fixture": {"url": "fixture://local", "commit": "a" * 40}}}
+        | {"repositories": {"sandbox/fixture": {"url": "fixture://local", "commit": "a" * 40}}}
     )
 
     task = corpus.tasks[0]
@@ -459,6 +454,7 @@ def test_benchmark_task_preserves_agent_budget_and_visible_context():
     assert task.agent_profile == "tiny-python"
 
 
+@requires_rg
 def test_strong_baseline_uses_bounded_selective_reads(tmp_path: Path):
     repo = tmp_path / "repo"
     repo.mkdir()
@@ -487,6 +483,7 @@ def test_strong_baseline_uses_bounded_selective_reads(tmp_path: Path):
     assert all(item.lines[1] - item.lines[0] + 1 <= 80 for item in result.slices)
 
 
+@requires_rg
 def test_strong_baseline_final_metadata_remains_inside_budget(tmp_path: Path):
     repo = tmp_path / "repo"
     repo.mkdir()
@@ -524,6 +521,7 @@ def test_strong_baseline_final_metadata_remains_inside_budget(tmp_path: Path):
     assert result.usage["tokens"] <= 512
 
 
+@requires_rg
 def test_strong_baseline_uses_references_for_impact_task(tmp_path: Path):
     repo = tmp_path / "repo"
     repo.mkdir()
@@ -578,7 +576,7 @@ def test_pr_adaptive_corpus_has_balanced_twenty_two_task_v2_fixture():
         any(evidence.path.startswith(("test/", "tests/")) for evidence in task.required_evidence)
         for task in tasks
     )
-    assert sum(task.expected_status == "insufficient" for task in tasks) >= 1
+    assert sum(task.expected_status in {"partial", "insufficient"} for task in tasks) >= 1
     assert all(task.permitted_ranges for task in tasks)
     assert all(
         task.expected_target is not None for task in tasks if task.expected_status == "ready"
@@ -634,6 +632,128 @@ def test_named_corpus_can_run_without_a_manifest_file(tmp_path: Path):
     report = json.loads(output.read_text(encoding="utf-8"))
     assert report["corpus"]["tier"] == "pr"
     assert report["corpus"]["path"] == "<generated:pr>"
+
+
+@pytest.mark.parametrize("tier", ["pr", "nightly", "release"])
+def test_required_corpus_evidence_is_permitted(tier):
+    repo_root = Path(__file__).resolve().parents[2]
+    corpus = adaptive_benchmark.build_adaptive_corpus(tier, repo_root=repo_root)
+    for task in corpus.tasks:
+        for evidence in task.required_evidence:
+            assert any(
+                permitted.path == evidence.path
+                and permitted.start_line <= evidence.line <= permitted.end_line
+                for permitted in task.permitted_ranges
+            ), (task.id, evidence)
+
+
+def test_corpus_completeness_rejects_required_evidence_outside_permitted_ranges():
+    repo_root = Path(__file__).resolve().parents[2]
+    corpus = adaptive_benchmark.build_adaptive_corpus("nightly", repo_root=repo_root)
+    task = next(task for task in corpus.tasks if task.id == "py-test-impact-dispatch-order")
+    contradictory = replace(
+        task,
+        permitted_ranges=tuple(
+            permitted
+            for permitted in task.permitted_ranges
+            if permitted.path != "src/order_handlers.py"
+        ),
+    )
+    invalid = replace(
+        corpus,
+        tasks=tuple(contradictory if item.id == task.id else item for item in corpus.tasks),
+    )
+    report = corpus_completeness(invalid)
+    assert report["invalid_task_ids"] == [task.id]
+    assert not report["gates"]["task_contracts_complete"]
+    assert not report["complete"]
+
+
+def test_dispatch_debug_benchmark_accepts_both_registered_handlers(tmp_path):
+    from csegraph import ContextService, IndexService
+    from tools.run_adaptive_retrieval_benchmark import _measure_pair
+
+    repo_root = Path(__file__).resolve().parents[2]
+    corpus = adaptive_benchmark.build_adaptive_corpus("nightly", repo_root=repo_root)
+    task = next(task for task in corpus.tasks if task.id == "js-debug-invoice-handler")
+    repo = tmp_path / "fixture"
+    copy_benchmark_repository(repo_root / task.repo, repo)
+    db = tmp_path / "index.db"
+    IndexService(db).index(repo)
+    result = _measure_pair(
+        task,
+        repo,
+        ContextService(db),
+        StrongBaselineAdapter(),
+        budget=task.token_budget,
+        temperature="cold",
+    )["adaptive"]
+
+    dependencies = {item["symbol"] for item in result["slices"] if item["role"] == "dependency"}
+    assert {"handleAccount", "handleInvoice"} <= dependencies
+    evaluation = _evaluate_v2_result(task, result, adaptive=True)
+    assert evaluation["precision"] == 1.0
+    assert evaluation["success"]
+
+
+@pytest.mark.parametrize(
+    ("task_id", "expected_roles", "exact_scope"),
+    [
+        (
+            "fixture-debug-save-user",
+            {"save_user": "target", "create_user": "caller"},
+            True,
+        ),
+        (
+            "fixture-impact-display-name",
+            {
+                "display_name": "target",
+                "normalize": "dependency",
+                "test_display_name_formats_name": "test",
+            },
+            True,
+        ),
+        (
+            "fixture-structural-create-user",
+            {"create_user": "target", "normalize": "dependency", "handle": "caller"},
+            False,
+        ),
+        (
+            "fixture-structural-run-signup",
+            {"run_signup": "target", "dispatch": "dependency"},
+            False,
+        ),
+    ],
+)
+def test_pr_relationship_tasks_match_requested_scope(
+    tmp_path, task_id, expected_roles, exact_scope
+):
+    from csegraph import ContextService, IndexService
+    from tools.run_adaptive_retrieval_benchmark import _measure_pair
+
+    repo_root = Path(__file__).resolve().parents[2]
+    corpus = adaptive_benchmark.build_adaptive_corpus("pr", repo_root=repo_root)
+    task = next(task for task in corpus.tasks if task.id == task_id)
+    repo = tmp_path / "fixture"
+    copy_benchmark_repository(repo_root / task.repo, repo)
+    db = tmp_path / "index.db"
+    IndexService(db).index(repo)
+    result = _measure_pair(
+        task,
+        repo,
+        ContextService(db),
+        StrongBaselineAdapter(),
+        budget=task.token_budget,
+        temperature="cold",
+    )["adaptive"]
+
+    roles = {item["symbol"]: item["role"] for item in result["slices"]}
+    assert expected_roles.items() <= roles.items()
+    if exact_scope:
+        assert roles == expected_roles
+    evaluation = _evaluate_v2_result(task, result, adaptive=True)
+    assert evaluation["precision"] == 1.0
+    assert evaluation["success"]
 
 
 def test_all_corpus_manifests_report_honest_completeness():
@@ -719,6 +839,11 @@ def test_benchmark_repository_copy_scrubs_runtime_artifacts(tmp_path: Path):
     (source / "build").mkdir()
     (source / "build" / "artifact.txt").write_text("artifact", encoding="utf-8")
     (source / ".DS_Store").write_bytes(b"finder")
+    (source / "nested").mkdir()
+    (source / "nested" / "module.pyc").write_bytes(b"pyc")
+    (source / "nested" / "module.pyo").write_bytes(b"pyo")
+    (source / "nested" / "keep.py").write_text("pass\n")
+    (source / "nested" / "keep.PYC").write_bytes(b"keep")
 
     hygiene = copy_benchmark_repository(source, tmp_path / "copy")
 
@@ -730,6 +855,10 @@ def test_benchmark_repository_copy_scrubs_runtime_artifacts(tmp_path: Path):
     assert not (copied / ".pytest_cache").exists()
     assert not (copied / "build").exists()
     assert not (copied / ".DS_Store").exists()
+    assert not (copied / "nested" / "module.pyc").exists()
+    assert not (copied / "nested" / "module.pyo").exists()
+    assert (copied / "nested" / "keep.py").is_file()
+    assert (copied / "nested" / "keep.PYC").is_file()
     assert hygiene["clean"] is True
     assert ".csegraph" in hygiene["ignored_names"]
 
@@ -749,6 +878,11 @@ def test_fixture_revision_ignores_same_runtime_artifacts_as_copy(tmp_path: Path)
     (repo / ".pytest_cache").mkdir()
     (repo / ".pytest_cache" / "README.md").write_text("cache", encoding="utf-8")
     (repo / ".DS_Store").write_bytes(b"finder")
+    (repo / "module.pyc").write_bytes(b"pyc")
+    (repo / "module.pyo").write_bytes(b"pyo")
+    (repo / "nested").mkdir()
+    (repo / "nested" / "module.pyc").write_bytes(b"pyc")
+    (repo / "nested" / "module.pyo").write_bytes(b"pyo")
 
     assert _fixture_revision(repo) == before
 
@@ -761,6 +895,7 @@ def test_corpus_quality_warns_for_flattering_retrieval_corpus(tmp_path: Path):
         category="definition",
         task="Explain greet",
         target="greet",
+        visible_target="greet",
         expected_status="ready",
         expected_target=None,
         required_evidence=(),
@@ -801,6 +936,7 @@ def test_release_corpus_quality_fails_on_serious_retrieval_gaps(tmp_path: Path):
         category="definition",
         task="Explain greet",
         target="greet",
+        visible_target="greet",
         expected_status="ready",
     )
     corpus = AdaptiveBenchmarkCorpus(
@@ -829,8 +965,8 @@ def test_release_corpus_quality_fails_on_serious_retrieval_gaps(tmp_path: Path):
 
 
 def test_runner_reports_index_diagnostics_and_adaptive_usage(tmp_path: Path):
-    repo = tmp_path / "fixture"
-    repo.mkdir()
+    repo = tmp_path / "sandbox" / "fixture"
+    repo.mkdir(parents=True)
     (repo / "app.py").write_text(
         "def greet(name: str) -> str:\n    return f'hello {name}'\n",
         encoding="utf-8",
@@ -845,7 +981,7 @@ def test_runner_reports_index_diagnostics_and_adaptive_usage(tmp_path: Path):
                 "tier": "pr",
                 "status": "ready",
                 "repositories": {
-                    "fixture": {
+                    "sandbox/fixture": {
                         "url": "fixture://local",
                         "commit": commit,
                     }
@@ -853,7 +989,7 @@ def test_runner_reports_index_diagnostics_and_adaptive_usage(tmp_path: Path):
                 "tasks": [
                     {
                         "id": "greet",
-                        "repo": "fixture",
+                        "repo": "sandbox/fixture",
                         "commit": commit,
                         "category": "definition",
                         "task": "Explain greet",
@@ -895,9 +1031,9 @@ def test_runner_reports_index_diagnostics_and_adaptive_usage(tmp_path: Path):
     )
 
     report = json.loads(output.read_text(encoding="utf-8"))
-    repository = report["repositories"]["fixture"]
+    repository = report["repositories"]["sandbox/fixture"]
     task = report["tasks"][0]
-    assert REPORT_SCHEMA_VERSION == "csegraph-adaptive-retrieval-report-v4"
+    assert REPORT_SCHEMA_VERSION == "csegraph-adaptive-retrieval-report-v6"
     assert repository["workspace_hygiene"]["clean"] is True
     assert repository["index"]["files_indexed"] == 1
     assert repository["index"]["cache_misses"] == 1
@@ -908,8 +1044,8 @@ def test_runner_reports_index_diagnostics_and_adaptive_usage(tmp_path: Path):
     assert report["corpus"]["quality"]["warnings"]
     assert "quality_gates" in report["summary"]
     assert report["configuration"]["samples"] == 2
-    assert report["summary"]["by_repo"]["fixture"]["task_count"] == 1
-    assert report["summary"]["by_repo"]["fixture"]["adaptive_sample_count"] == 2
+    assert report["summary"]["by_repo"]["sandbox/fixture"]["task_count"] == 1
+    assert report["summary"]["by_repo"]["sandbox/fixture"]["adaptive_sample_count"] == 2
     assert task["selected_mode"] == "warm"
     assert task["adaptive"]["sample_count"] == 2
     assert task["adaptive"]["cache"] == "disabled"
@@ -960,7 +1096,7 @@ def test_local_sandbox_stress_corpus_loads_and_has_perf_coverage(
     assert quality["gates"]["structural_followup_coverage"] is True
     assert quality["gates"]["insufficient_budget_coverage"] is True
     assert quality["gates"]["required_test_evidence"] is True
-    assert quality["gates"]["exact_target_ratio_at_most_90pct"] is False
+    assert quality["gates"]["exact_target_ratio_at_most_90pct"] is True
     assert "exact_target_ratio_at_most_90pct" not in quality["enforced_gate_names"]
     assert quality["passed"] is True
 
@@ -996,12 +1132,26 @@ def test_local_sandbox_broad_corpus_covers_all_local_sandboxes(
     assert quality["gates"]["structural_followup_coverage"] is True
     assert quality["gates"]["insufficient_budget_coverage"] is True
     assert quality["gates"]["required_test_evidence"] is True
-    assert quality["gates"]["exact_target_ratio_at_most_90pct"] is False
+    assert quality["gates"]["exact_target_ratio_at_most_90pct"] is True
     assert "exact_target_ratio_at_most_90pct" not in quality["enforced_gate_names"]
     assert quality["passed"] is True
 
 
-@pytest.mark.parametrize("repo_path", ["", ".", "./", "csegraph", "./csegraph", "csegraph/src"])
+@pytest.mark.parametrize(
+    "repo_path",
+    [
+        "",
+        ".",
+        "./",
+        "csegraph",
+        "./csegraph",
+        "csegraph/src",
+        "tools",
+        "sandbox",
+        "benchmarks/fixtures",
+        "sandbox/../tools",
+    ],
+)
 def test_adaptive_corpus_loader_rejects_csegraph_self_repository(
     tmp_path: Path,
     repo_path: str,
@@ -1060,7 +1210,7 @@ def test_corpus_loader_rejects_duplicate_task_ids(tmp_path: Path):
         "tier": "pr",
         "status": "ready",
         "repositories": {
-            "repo": {
+            "sandbox/repo": {
                 "url": "https://example.invalid/repo.git",
                 "commit": "a" * 40,
             }
@@ -1068,14 +1218,14 @@ def test_corpus_loader_rejects_duplicate_task_ids(tmp_path: Path):
         "tasks": [
             {
                 "id": "same",
-                "repo": "repo",
+                "repo": "sandbox/repo",
                 "commit": "a" * 40,
                 "category": "definition",
                 "task": "one",
             },
             {
                 "id": "same",
-                "repo": "repo",
+                "repo": "sandbox/repo",
                 "commit": "a" * 40,
                 "category": "definition",
                 "task": "two",
@@ -1096,7 +1246,7 @@ def test_v2_corpus_loader_rejects_file_only_expectations(tmp_path: Path):
         "tier": "pr",
         "status": "ready",
         "repositories": {
-            "fixture": {
+            "sandbox/fixture": {
                 "url": "fixture://local",
                 "commit": "a" * 40,
             }
@@ -1104,7 +1254,7 @@ def test_v2_corpus_loader_rejects_file_only_expectations(tmp_path: Path):
         "tasks": [
             {
                 "id": "file-only",
-                "repo": "fixture",
+                "repo": "sandbox/fixture",
                 "commit": "a" * 40,
                 "category": "definition",
                 "task": "Explain greet",
@@ -1121,6 +1271,7 @@ def test_v2_corpus_loader_rejects_file_only_expectations(tmp_path: Path):
         load_adaptive_corpus(path)
 
 
+@requires_rg
 def test_strong_baseline_normalizes_explicit_symbol_ids(tmp_path: Path):
     repo = tmp_path / "repo"
     repo.mkdir()
@@ -1283,3 +1434,19 @@ def test_agent_task_executor_runs_argv_checks_and_enforces_permitted_files(
     assert result.status == "passed"
     assert result.changed_files == ("app.py",)
     assert result.permitted_files_ok is True
+    assert (repo / "app.py").read_text() == "VALUE = 1\n"
+
+
+def test_prepare_repository_rejects_symlink_to_csegraph_itself(tmp_path: Path):
+    from tools.benchmarks.models import BenchmarkRepository
+    from tools.benchmarks.workspace import prepare_benchmark_repository
+
+    (tmp_path / "sandbox").mkdir()
+    (tmp_path / "sandbox" / "self").symlink_to(tmp_path, target_is_directory=True)
+    repository = BenchmarkRepository(
+        path="sandbox/self", url="https://x.invalid/r.git", commit="a" * 40
+    )
+    with pytest.raises(ValueError, match="outside sandbox or fixtures"):
+        prepare_benchmark_repository(
+            repository, repo_root=tmp_path, cache_root=tmp_path / "cache", bootstrap_missing=False
+        )
