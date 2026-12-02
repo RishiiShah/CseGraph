@@ -519,8 +519,16 @@ def _claude(repo: Path, prompt: str, settings: Path, transcript: Path) -> dict[s
     return record
 
 
-def _tool_env(repo: Path) -> dict[str, str]:
-    return dict(_env(repo), CODEGRAPH_TELEMETRY="0", DO_NOT_TRACK="1")
+def _tool_env(repo: Path | None = None) -> dict[str, str]:
+    """Environment for context tools: telemetry off and a throwaway HOME.
+
+    The agent itself keeps the real HOME (it needs the logged-in plan); the indexing
+    tools do not, so they cannot write config or telemetry queues into the user's home.
+    """
+    home = Path(tempfile.gettempdir()) / "agent_pilot_tool_home"
+    home.mkdir(exist_ok=True)
+    base = _env(repo) if repo is not None else dict(os.environ)
+    return dict(base, HOME=str(home), CODEGRAPH_TELEMETRY="0", DO_NOT_TRACK="1")
 
 
 def _index(repo: Path, binary: str, codegraph: bool = False) -> dict[str, Any]:
@@ -639,6 +647,7 @@ def _version(binary: str, codegraph: bool = False) -> str:
         text=True,
         timeout=60,
         check=False,
+        env=_tool_env(),
     )
     return proc.stdout.strip() or "unknown"
 
