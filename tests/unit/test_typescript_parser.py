@@ -151,7 +151,7 @@ def test_extract_calls(tmp_path, parser):
     assert "log" in sym.calls
 
 
-def test_extract_calls_stops_at_nested_function(tmp_path, parser):
+def test_extract_calls_include_nested_function_calls(tmp_path, parser):
     f = _write(
         tmp_path,
         "app.ts",
@@ -170,7 +170,9 @@ def test_extract_calls_stops_at_nested_function(tmp_path, parser):
     result = parser.parse(f, tmp_path)
     outer = next(s for s in result.symbols if s.name == "outer")
     assert "doStuff" in outer.calls
-    assert "innerOnly" not in outer.calls
+    # inner is not a symbol, so its calls belong to the enclosing function.
+    assert "innerOnly" in outer.calls
+    assert not any(symbol.name == "inner" for symbol in result.symbols)
 
 
 def test_extract_bases(tmp_path, parser):
