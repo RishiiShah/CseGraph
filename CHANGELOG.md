@@ -2,6 +2,16 @@
 
 All notable changes to CseGraph are recorded here.
 
+## Unreleased
+
+### Fixed
+
+- Calls inside a nested function, a decorator expression (`@app.errorhandler(400)`),
+  a parameter default, or a parameter annotation now belong to the enclosing
+  function. Nested functions are not symbols, so these calls were dropped before.
+  Classes still stop at method boundaries. Caller recall on the sandbox lookup
+  benchmark rose from 0.90 to 0.95; precision stayed at 0.99.
+
 ## 2.1.0
 
 ### Upgrading from 2.0.1

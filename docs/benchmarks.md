@@ -27,7 +27,7 @@ telemetry off, then answers by bare name through its own CLI.
 
 | Tool | Version | Definition found | Caller recall | Caller precision | Index time, 4 repos | Query p50 | Peak RSS indexing fastapi |
 |---|---|---:|---:|---:|---:|---:|---:|
-| CseGraph | 2.1.0 | 0.96 | 0.90 | 0.99 | 4.0 s | 0.06 s | 171 MB |
+| CseGraph | 2.1.1 (unreleased) | 0.96 | 0.95 | 0.99 | 4.3 s | 0.06 s | 184 MB |
 | [codegraph](https://github.com/colbymchenry/codegraph) | 1.6.7 | 0.98 | 0.97 | 0.99 | 5.6 s | 0.09 s | 602 MB |
 | [CodeGraphContext](https://github.com/CodeGraphContext/CodeGraphContext) | 0.6.13 | 1.00 | 0.87 | 0.98 | 615 s | 10.7 s | 3.8 GB |
 | [Graphify](https://github.com/Graphify-Labs/graphify) | 0.9.124 | 0.94 | 0.72 | 0.97 | 15.0 s | 0.17 s | 290 MB |
@@ -36,7 +36,7 @@ Caller recall per repository:
 
 | Tool | requests | click | flask | fastapi |
 |---|---:|---:|---:|---:|
-| CseGraph | 0.93 | 0.84 | 0.94 | 0.90 |
+| CseGraph | 0.93 | 0.92 | 0.99 | 0.97 |
 | codegraph | 0.97 | 0.99 | 0.96 | 0.98 |
 | CodeGraphContext | 0.97 | 0.83 | 0.73 | 0.93 |
 | Graphify | 0.90 | 0.61 | 0.50 | 0.86 |
@@ -45,9 +45,13 @@ Before the 2.1.0 resolver change, CseGraph scored 0.52 on definitions and 0.33
 on caller recall with the same method. `graph` did not resolve bare method names,
 and calls through an object (`runner.isolated_filesystem()`) or a re-exporting
 module (`click.style()`) stayed unresolved. Those calls now resolve as `INFERRED`
-edges when the member name has one definition in the repository.
+edges when the member name has one definition in the repository. A second change
+attributes calls inside nested functions, decorators, parameter defaults, and
+annotations to the enclosing function; it raised caller recall from 0.90 to 0.95
+with precision unchanged. Remaining misses are module-level calls, receiver calls
+whose method name has several definitions, and definitions of nested functions.
 
-Response sizes are CLI output in o200k tokens: CseGraph 652 mean, codegraph 1,726,
+Response sizes are CLI output in o200k tokens: CseGraph 707 mean, codegraph 1,726,
 Graphify 232. The CodeGraphContext adapter issues a minimal Cypher query, so its
 160 is not comparable. Graphify ran code-only extraction with no LLM.
 
