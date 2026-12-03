@@ -1,6 +1,6 @@
 # Handoff: Rust native port (experimental)
 
-Branch: `feat/cascade-refresh-context`. Read `rust/PORTING.md` first (checklist).
+Branch: `master` (2.1.0 released). Read `rust/PORTING.md` first (checklist).
 
 ## State
 - Python checks green: `python -m pytest -q`, `python -m ruff check .`, `python -m ruff format --check .`, `python -m mypy`.
@@ -21,9 +21,9 @@ Branch: `feat/cascade-refresh-context`. Read `rust/PORTING.md` first (checklist)
 - No perf or paid-agent tests yet.
 
 ## Open work (priority)
-1. Merge to `master`, then dispatch `native-artifacts.yml` (dispatch-only; GitHub requires it on the default branch) and read the six-target results.
-2. Close parity gaps listed under the v6 item in `rust/PORTING.md`: scope files by task kind and direct relations, and report `calls` instead of `imports` for resolved calls.
-3. After merge, let Dependabot rebase its PRs. `#48` and `#49` failed the VS Code job on npm audit (`fast-uri`, `undici`); `#34` (`mcp<3`) failed Python jobs.
+1. Native parity gaps are listed under the v6 item in `rust/PORTING.md`: task-kind scoping, `calls` vs `imports` labels, and the Python resolver's inferred receiver calls and bare-name `graph` lookup.
+2. `native-artifacts.yml` passes on all six targets (run after PR #52). Nothing is published; the native crate and npm packages are experimental.
+3. No users depend on the native port. Prefer Python-side work until someone asks for it.
 
 ## Needs approval before doing
 - `npm publish`. Use `--dry-run` first. Scope `@csegraph` ownership unverified. Use prerelease + `--tag experimental`.
