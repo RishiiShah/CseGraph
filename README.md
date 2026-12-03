@@ -4,7 +4,7 @@ CseGraph is a local-first context system for coding agents. It indexes a
 repository into SQLite, retrieves the smallest useful code slices for a task,
 and exposes focused graph expansion only when structural evidence is needed.
 
-CseGraph 2.0 is a hard compatibility cutoff:
+CseGraph 2.x indexes with a versioned schema:
 
 - the index schema is `csegraph-sqlite-v13`;
 - an index created by another schema must be rebuilt with `csegraph index`;
@@ -102,13 +102,31 @@ Every MCP input schema rejects unknown properties.
 
 | Operation | Default response | Token budget |
 |---|---|---:|
-| `context` | Symbol contract v5 | 800 |
-| `context --contract file` | File contract v6 | 2000 |
-| `refresh` | Symbol context plus optional file context | 1600 |
+| `context` | File contract v6 | 2000 |
+| `context --contract symbol` | Symbol contract v5 | 800 |
+| `refresh` | Changed and impacted context | 1600 |
 
 Budgets accept integers from 256 through 16384 and bound the complete serialized
 response. Partial output includes omission metadata.
 See [architecture and contracts](docs/architecture.md) for fields, limits, and freshness behavior.
+
+## How it compares
+
+Measured on four Python repositories with ground truth from Python's `ast`
+(120 caller lookups per tool; method and caveats in
+[docs/benchmarks.md](docs/benchmarks.md)):
+
+| Tool | Caller recall | Index time, 4 repos | Query p50 | Peak memory on a 1,100-file repo |
+|---|---:|---:|---:|---:|
+| CseGraph 2.1.0 | 0.90 | 4.0 s | 0.06 s | 171 MB |
+| [codegraph](https://github.com/colbymchenry/codegraph) 1.6.7 | 0.97 | 5.6 s | 0.09 s | 602 MB |
+| [CodeGraphContext](https://github.com/CodeGraphContext/CodeGraphContext) 0.6.13 | 0.87 | 615 s | 10.7 s | 3.8 GB |
+| [Graphify](https://github.com/Graphify-Labs/graphify) 0.9.124 | 0.72 | 15.0 s | 0.17 s | 290 MB |
+
+CseGraph is the fastest and smallest of the four and less complete than
+codegraph at finding callers. In a 45-run agent pilot, every arm solved every
+task, so these results do not show that any tool helps an agent finish more work.
+Python only; other languages are not benchmarked.
 
 ## Documentation
 
