@@ -2,7 +2,7 @@
 
 All notable changes to CseGraph are recorded here.
 
-## Unreleased
+## 2.1.1
 
 ### Fixed
 

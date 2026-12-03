@@ -27,7 +27,7 @@ telemetry off, then answers by bare name through its own CLI.
 
 | Tool | Version | Definition found | Caller recall | Caller precision | Index time, 4 repos | Query p50 | Peak RSS indexing fastapi |
 |---|---|---:|---:|---:|---:|---:|---:|
-| CseGraph | 2.1.1 (unreleased) | 0.96 | 0.95 | 0.99 | 4.3 s | 0.06 s | 184 MB |
+| CseGraph | 2.1.1 | 0.96 | 0.95 | 0.99 | 4.3 s | 0.06 s | 184 MB |
 | [codegraph](https://github.com/colbymchenry/codegraph) | 1.6.7 | 0.98 | 0.97 | 0.99 | 5.6 s | 0.09 s | 602 MB |
 | [CodeGraphContext](https://github.com/CodeGraphContext/CodeGraphContext) | 0.6.13 | 1.00 | 0.87 | 0.98 | 615 s | 10.7 s | 3.8 GB |
 | [Graphify](https://github.com/Graphify-Labs/graphify) | 0.9.124 | 0.94 | 0.72 | 0.97 | 15.0 s | 0.17 s | 290 MB |
