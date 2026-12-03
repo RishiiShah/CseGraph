@@ -699,7 +699,9 @@ class TreeSitterParser(BaseParser):
             kind = "function"
             display_name = name
 
-        call_refs = self._extract_call_references(node, lines)
+        call_refs = self._extract_call_references(
+            node, lines, include_nested=True
+        ) + self._extract_definition_time_calls(node, effective_node, lines)
         decorator_refs = self._extract_decorator_references(effective_node, node, lines)
         calls = sorted({ref.name for ref in call_refs})
         decorators = sorted({ref.name for ref in decorator_refs})
@@ -867,10 +869,30 @@ class TreeSitterParser(BaseParser):
         for child in node.children:
             self._collect_ident_names(child, names)
 
-    def _extract_call_references(self, node: Node, lines: List[str]) -> List[ParsedReference]:
+    def _extract_call_references(
+        self,
+        node: Node,
+        lines: List[str],
+        *,
+        include_nested: bool = False,
+    ) -> List[ParsedReference]:
         refs: List[ParsedReference] = []
         body = node.child_by_field_name("body")
-        self._walk_call_references(body if body else node, lines, refs)
+        self._walk_call_references(body if body else node, lines, refs, include_nested)
+        return refs
+
+    def _extract_definition_time_calls(
+        self,
+        node: Node,
+        effective_node: Node,
+        lines: List[str],
+    ) -> List[ParsedReference]:
+        """Calls that run when a function is defined: decorators, defaults, annotations."""
+        refs: List[ParsedReference] = []
+        for child in effective_node.children:
+            if child.type == "decorator":
+                self._walk_call_references(child, lines, refs, True)
+        self._walk_call_references(node.child_by_field_name("parameters"), lines, refs, True)
         return refs
 
     def _walk_call_references(
@@ -878,7 +900,15 @@ class TreeSitterParser(BaseParser):
         node: Optional[Node],
         lines: List[str],
         refs: List[ParsedReference],
+        include_nested: bool = False,
     ) -> None:
+        """Collect call references under node.
+
+        Nested function definitions are skipped unless include_nested is set. A
+        function symbol sets it, because nested functions are not symbols and their
+        calls belong to the enclosing function. A class does not, so it never absorbs
+        the calls of its methods.
+        """
         if node is None:
             return
         cfg = self._config
@@ -911,8 +941,8 @@ class TreeSitterParser(BaseParser):
                             )
                         )
         for child in node.children:
-            if child.type not in cfg.function_boundary_types:
-                self._walk_call_references(child, lines, refs)
+            if include_nested or child.type not in cfg.function_boundary_types:
+                self._walk_call_references(child, lines, refs, include_nested)
 
     def _call_name_node(self, node: Node) -> Optional[Node]:
         fn = node.child_by_field_name("function")
