@@ -118,7 +118,7 @@ Measured on four Python repositories with ground truth from Python's `ast`
 
 | Tool | Caller recall | Index time, 4 repos | Query p50 | Peak memory on a 1,100-file repo |
 |---|---:|---:|---:|---:|
-| CseGraph (unreleased) | 0.95 | 4.3 s | 0.06 s | 184 MB |
+| CseGraph 2.1.1 | 0.95 | 4.3 s | 0.06 s | 184 MB |
 | [codegraph](https://github.com/colbymchenry/codegraph) 1.6.7 | 0.97 | 5.6 s | 0.09 s | 602 MB |
 | [CodeGraphContext](https://github.com/CodeGraphContext/CodeGraphContext) 0.6.13 | 0.87 | 615 s | 10.7 s | 3.8 GB |
 | [Graphify](https://github.com/Graphify-Labs/graphify) 0.9.124 | 0.72 | 15.0 s | 0.17 s | 290 MB |
