@@ -127,4 +127,4 @@ Then in VS Code Settings (`Ctrl+,`), set **csegraph.command** to the full path r
 
 ## License
 
-MIT
+Apache License 2.0. See [LICENSE](LICENSE).

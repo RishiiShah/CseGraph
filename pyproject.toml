@@ -11,7 +11,7 @@ authors = [
     { name = "Rishabh Shah" }, 
     { name = "Hitanshu Oza" }
     ]
-license = "MIT"
+license = "Apache-2.0"
 requires-python = ">=3.10"
 keywords = ["code graph", "context", "coding agents", "mcp", "tree-sitter"]
 classifiers = [
