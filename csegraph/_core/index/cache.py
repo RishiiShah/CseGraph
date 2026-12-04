@@ -22,7 +22,7 @@ from csegraph._core.languages.types import (
     ParsedSymbol,
 )
 
-CACHE_VERSION = f"{SCHEMA_VERSION}:parser-v5"
+CACHE_VERSION = f"{SCHEMA_VERSION}:parser-v6"
 
 _CACHE_DDL = """
 CREATE TABLE IF NOT EXISTS parse_cache (
@@ -143,7 +143,9 @@ def _deserialize(blob: bytes) -> ParsedFile:
         symbol.references = references
         symbols.append(symbol)
     import_records = [ParsedImport(**record) for record in d.pop("import_records", [])]
+    module_calls = [ParsedReference(**record) for record in d.pop("module_calls", [])]
     pf = ParsedFile(**d)
+    pf.module_calls = module_calls
     pf.import_records = import_records
     pf.symbols = symbols
     return pf

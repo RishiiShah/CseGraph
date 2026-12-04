@@ -445,6 +445,7 @@ class TreeSitterParser(BaseParser):
             parsed.symbols,
             file_is_test,
         )
+        parsed.module_calls = self._extract_module_calls(tree.root_node, lines)
         return parsed
 
     def module_name_from_relpath(self, rel_path: str) -> Optional[str]:
@@ -910,6 +911,20 @@ class TreeSitterParser(BaseParser):
         self._walk_call_references(body if body else node, lines, refs, include_nested)
         return refs
 
+    def _extract_module_calls(self, root: Node, lines: List[str]) -> List[ParsedReference]:
+        """Calls outside every function and class: the file's own top-level statements.
+
+        Function and class bodies belong to their symbols, and a decorated definition's
+        decorator calls belong to the decorated function, so none of them are walked here.
+        """
+        cfg = self._config
+        stop = cfg.function_boundary_types | cfg.function_types | cfg.class_types
+        if cfg.decorator_wrapper_type:
+            stop = stop | {cfg.decorator_wrapper_type}
+        refs: List[ParsedReference] = []
+        self._walk_call_references(root, lines, refs, False, stop)
+        return refs
+
     def _extract_definition_time_calls(
         self,
         node: Node,
@@ -930,6 +945,7 @@ class TreeSitterParser(BaseParser):
         lines: List[str],
         refs: List[ParsedReference],
         include_nested: bool = False,
+        boundaries: Optional[FrozenSet[str]] = None,
     ) -> None:
         """Collect call references under node.
 
@@ -969,9 +985,10 @@ class TreeSitterParser(BaseParser):
                                 metadata={"name_node_type": type_node.type},
                             )
                         )
+        stop = boundaries if boundaries is not None else cfg.function_boundary_types
         for child in node.children:
-            if include_nested or child.type not in cfg.function_boundary_types:
-                self._walk_call_references(child, lines, refs, include_nested)
+            if include_nested or child.type not in stop:
+                self._walk_call_references(child, lines, refs, include_nested, boundaries)
 
     def _call_name_node(self, node: Node) -> Optional[Node]:
         fn = node.child_by_field_name("function")

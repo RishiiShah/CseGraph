@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import builtins
+import re
 from collections import defaultdict
 from dataclasses import dataclass
 from hashlib import blake2b
+from pathlib import Path
 from typing import Dict, List, Mapping, Optional, Sequence
 
 from csegraph._core.index.lookups import _LazyModuleLookup
@@ -273,6 +275,26 @@ def _module_to_file_id(index: ProjectIndex) -> Dict[str, str]:
     return _LazyModuleLookup(index)
 
 
+def _qualified_call_name(
+    name: str,
+    references: Sequence[ParsedReference],
+    bindings_by_local: Mapping[str, Sequence[_ImportBinding]],
+) -> str:
+    """``module.member`` when every call site is written through one imported module."""
+    matches = [
+        re.match(r"\s*([A-Za-z_]\w*\.[A-Za-z_]\w*)\s*\(", reference.source)
+        for reference in references
+    ]
+    receivers = {match.group(1) for match in matches if match}
+    if not (matches and all(matches) and len(receivers) == 1):
+        return name
+    receiver = next(iter(receivers))
+    bindings = bindings_by_local.get(receiver.split(".", 1)[0], [])
+    if any(binding.binding_kind in {"module", "namespace"} for binding in bindings):
+        return receiver
+    return name
+
+
 def _resolve_call_target(
     symbol: str,
     current_file_id: str,
@@ -332,16 +354,29 @@ def _resolve_call_target(
                 members,
             )
 
-    unique = _unique_member_target(symbol, symbol_by_name)
+    unique = _unique_member_target(symbol, symbol_by_name, current_file_id, node_to_file_node)
     if unique is not None:
         return unique
     status = "ambiguous" if len(candidates) > 1 else "unresolved"
     return _TargetResolution(None, status, "unbound_name", tuple(candidates))
 
 
+_JS_FAMILY_SUFFIXES = frozenset({".js", ".mjs", ".cjs", ".jsx", ".ts", ".mts", ".cts", ".tsx"})
+
+
+def _language_family(file_id: str) -> str:
+    """Files whose code can call each other directly: Python, or JavaScript and TypeScript."""
+    suffix = Path(file_id.removeprefix("file::")).suffix.lower()
+    if suffix in _JS_FAMILY_SUFFIXES:
+        return "js"
+    return "py" if suffix in {".py", ".pyi"} else suffix
+
+
 def _unique_member_target(
     symbol: str,
     symbol_by_name: Mapping[str, Sequence[str]],
+    current_file_id: str,
+    node_to_file_node: Mapping[str, str],
 ) -> Optional[_TargetResolution]:
     """Infer a call target when its member name has exactly one definition in the repo.
 
@@ -352,7 +387,14 @@ def _unique_member_target(
     member = symbol.rsplit(".", 1)[-1]
     if not member or member.startswith("__") or member in _COMMON_MEMBER_NAMES:
         return None
-    candidates = tuple(sorted(set(symbol_by_name.get(member, []))))
+    family = _language_family(current_file_id)
+    candidates = tuple(
+        sorted(
+            node_id
+            for node_id in set(symbol_by_name.get(member, []))
+            if _language_family(node_to_file_node.get(node_id, "")) == family
+        )
+    )
     if len(candidates) != 1:
         return None
     return _TargetResolution(candidates[0], "inferred", "unique_name", candidates)

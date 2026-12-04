@@ -94,3 +94,62 @@ def test_graph_resolves_bare_method_name(tmp_path: Path) -> None:
 def test_graph_bare_method_name_shared_by_two_classes_is_ambiguous(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="ambiguous"):
         GraphQueryService(_index(tmp_path)).neighborhood("shared")
+
+
+def _mixed_language_edges(tmp_path: Path) -> set[tuple[str, str]]:
+    repo = tmp_path / "mixed"
+    repo.mkdir()
+    (repo / "lib.py").write_text("def format_label_value():\n    return 1\n", encoding="utf-8")
+    (repo / "page.js").write_text(
+        "format_label_value();\nfunction render() { return format_label_value(); }\n",
+        encoding="utf-8",
+    )
+    (repo / "use.py").write_text(
+        "from lib import helper\n\ndef caller(obj):\n    return obj.format_label_value()\n",
+        encoding="utf-8",
+    )
+    db_path = str(tmp_path / "mixed.db")
+    IndexService(db_path).index(repo)
+    index = ProjectIndex(db_path)
+    try:
+        rows = index.conn.execute(
+            "SELECT source, target FROM edges WHERE relation = 'calls'"
+        ).fetchall()
+    finally:
+        index.close()
+    return {(str(row["source"]), str(row["target"])) for row in rows}
+
+
+def test_a_javascript_call_is_never_inferred_to_a_python_definition(tmp_path: Path) -> None:
+    edges = _mixed_language_edges(tmp_path)
+    target = "symbol::lib.py::function::format_label_value"
+    assert ("file::page.js", target) not in edges
+    assert ("symbol::page.js::function::render", target) not in edges
+
+
+def test_a_python_call_is_still_inferred_to_a_python_definition(tmp_path: Path) -> None:
+    edges = _mixed_language_edges(tmp_path)
+    assert (
+        "symbol::use.py::function::caller",
+        "symbol::lib.py::function::format_label_value",
+    ) in edges
+
+
+def test_a_javascript_call_is_inferred_to_the_javascript_definition(tmp_path: Path) -> None:
+    repo = tmp_path / "both"
+    repo.mkdir()
+    (repo / "lib.py").write_text("def shared_label_fn():\n    return 1\n", encoding="utf-8")
+    (repo / "lib.js").write_text("function shared_label_fn() { return 2; }\n", encoding="utf-8")
+    (repo / "page.js").write_text("shared_label_fn();\n", encoding="utf-8")
+    db_path = str(tmp_path / "both.db")
+    IndexService(db_path).index(repo)
+    index = ProjectIndex(db_path)
+    try:
+        rows = index.conn.execute(
+            "SELECT source, target FROM edges WHERE relation = 'calls'"
+        ).fetchall()
+    finally:
+        index.close()
+    edges = {(str(row["source"]), str(row["target"])) for row in rows}
+    assert ("file::page.js", "symbol::lib.js::function::shared_label_fn") in edges
+    assert ("file::page.js", "symbol::lib.py::function::shared_label_fn") not in edges

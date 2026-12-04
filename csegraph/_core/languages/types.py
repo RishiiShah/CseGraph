@@ -64,3 +64,5 @@ class ParsedFile:
     imports: List[str] = field(default_factory=list)
     import_records: List[ParsedImport] = field(default_factory=list)
     symbols: List[ParsedSymbol] = field(default_factory=list)
+    # Calls made outside every function and class, such as a script's main block.
+    module_calls: List[ParsedReference] = field(default_factory=list)
