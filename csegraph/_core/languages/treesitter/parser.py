@@ -48,10 +48,22 @@ def _name_of(node: Node, field: str = "name") -> str:
     return ""
 
 
+_MAX_SIGNATURE_CHARS = 300
+
+
 def _signature_from_node(node: Node, lines: List[str]) -> str:
     start = node.start_point[0]
     if start < len(lines):
-        first = lines[start].strip()
+        first = lines[start]
+        if len(first) > _MAX_SIGNATURE_CHARS:
+            # A minified bundle puts every function on one line: start at this node's own
+            # column, stop at its body, and cap the length.
+            first = first[node.start_point[1] :]
+            body = first.find("{")
+            if 0 < body:
+                first = first[:body]
+            first = first[:_MAX_SIGNATURE_CHARS]
+        first = first.strip()
         if first.endswith("{"):
             first = first[:-1].strip()
         return first
@@ -62,6 +74,23 @@ def _source_of(node: Node, lines: List[str]) -> str:
     start = node.start_point[0]
     end = node.end_point[0]
     return "\n".join(lines[start : end + 1])
+
+
+# Whole-line slices keep indentation and the signature line. They are wrong for code that
+# shares one very long line (a minified bundle), where every symbol would otherwise store
+# the entire line and memory would grow with symbols x line length.
+_SHARED_LINE_SLICE_CHARS = 20_000
+_SHARED_LINE_RATIO = 4
+
+
+def _symbol_source(node: Node, lines: List[str]) -> str:
+    """Source stored for a symbol: its whole lines, or its own text on a shared long line."""
+    text = _source_of(node, lines)
+    if len(text) > _SHARED_LINE_SLICE_CHARS:
+        exact = _exact_source_of(node, lines)
+        if len(exact) * _SHARED_LINE_RATIO < len(text):
+            return exact
+    return text
 
 
 def _exact_source_of(node: Node, lines: List[str]) -> str:
@@ -599,7 +628,7 @@ class TreeSitterParser(BaseParser):
             effective_node = node.parent
         start_line = effective_node.start_point[0] + 1
         end_line = effective_node.end_point[0] + 1
-        source = _source_of(effective_node, lines)
+        source = _symbol_source(effective_node, lines)
         base_refs = self._extract_base_references(node, lines)
         call_refs = self._extract_call_references(node, lines)
         decorator_refs = self._extract_decorator_references(effective_node, node, lines)
@@ -682,7 +711,7 @@ class TreeSitterParser(BaseParser):
             effective_node = node.parent
         start_line = effective_node.start_point[0] + 1
         end_line = effective_node.end_point[0] + 1
-        source = _source_of(effective_node, lines)
+        source = _symbol_source(effective_node, lines)
 
         if cfg.method_receiver_field and not parent_class_id:
             receiver = node.child_by_field_name(cfg.method_receiver_field)
@@ -763,7 +792,7 @@ class TreeSitterParser(BaseParser):
                 continue
             start_line = child.start_point[0] + 1
             end_line = child.end_point[0] + 1
-            source = _source_of(child, lines)
+            source = _symbol_source(child, lines)
             call_refs = self._extract_call_references(value, lines)
             calls = sorted({ref.name for ref in call_refs})
             is_test = file_is_test and any(name.startswith(p) for p in cfg.test_name_prefixes)
