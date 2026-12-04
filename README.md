@@ -118,14 +118,15 @@ per tool, with ground truth from real parsers
 
 | Tool | Caller recall | Precision | Query p50 | Index, 4,641-file repo |
 |---|---:|---:|---:|---|
-| [codegraph](https://github.com/colbymchenry/codegraph) 1.6.7 | 0.90 | 0.995 | 0.09 s | 33 s, 4.1 GB |
-| CseGraph (unreleased) | 0.88 | 1.000 | 0.06 s | 76 s, 1.9 GB |
+| CseGraph (unreleased) | 0.90 | 1.000 | 0.06 s | 75 s, 1.8 GB |
+| [codegraph](https://github.com/colbymchenry/codegraph) 1.6.7 | 0.90 | 0.996 | 0.09 s | 33 s, 4.1 GB |
 | [CodeGraphContext](https://github.com/CodeGraphContext/CodeGraphContext) 0.6.13 | 0.83 | 0.985 | 10.8 s | over 60 min at 1,510 files |
 | [Graphify](https://github.com/Graphify-Labs/graphify) 0.9.125 | 0.69 | 0.968 | 0.39 s | 63 s, 1.9 GB |
 
 CseGraph has the fastest queries, sub-second incremental updates, and no wrong callers. It
-finds more callers than codegraph on Python (0.95 against 0.93) and fewer on JavaScript and
-TypeScript (0.63 against 0.80), where it does not index some function forms. In a 45-run agent pilot every arm solved every task, so these results do not
+ties codegraph on callers found overall (0.90 each; one run cannot separate them), is ahead
+on Python (0.95 against 0.93), and is behind on JavaScript and TypeScript (0.75 against
+0.80) and on finding the definition itself (0.93 against 0.97). In a 45-run agent pilot every arm solved every task, so these results do not
 show that any tool helps an agent finish more work.
 
 ## Documentation

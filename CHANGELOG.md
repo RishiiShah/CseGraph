@@ -25,6 +25,12 @@ All notable changes to CseGraph are recorded here.
 
 ### Added
 
+- JavaScript and TypeScript functions defined by assignment are indexed as symbols:
+  `obj.name = function () {}`, `exports.name = ...`, `X.prototype.name = ...`, and
+  `const f = function () {}`. Calls inside them, including inside nested functions and
+  parameter defaults, belong to them and not to the file. On the benchmark Express caller
+  recall went from 0.16 to 0.87 and JavaScript and TypeScript recall from 0.63 to 0.75.
+
 - `tools/benchmarks/competitor_ops.py` and a rewritten `competitor_lookup.py` compare
   CseGraph with codegraph, CodeGraphContext, and Graphify on lookup accuracy,
   duplicate names, latency, index cost, incremental updates, robustness, and
