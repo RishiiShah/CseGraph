@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 import time
 from collections import defaultdict
 from dataclasses import dataclass, field
@@ -20,6 +19,7 @@ from csegraph._core.index.resolution import (
     _ImportBinding,
     _module_to_file_id,
     _normalized_import_records,
+    _qualified_call_name,
     _references_for,
     _resolve_call_target,
     _resolved_edge,
@@ -28,7 +28,7 @@ from csegraph._core.index.resolution import (
     _with_occurrence_keys,
 )
 from csegraph._core.languages.registry import UnsupportedLanguageError, registry
-from csegraph._core.languages.types import ParsedFile
+from csegraph._core.languages.types import ParsedFile, ParsedReference
 
 
 @dataclass
@@ -408,26 +408,9 @@ def _insert_edges(
             for attr, relation, reverse in _SYMBOL_EDGE_SPECS:
                 for name in getattr(symbol, attr):
                     references = _references_for(symbol, relation, name)
-                    qualified = (
-                        [
-                            re.match(r"\s*([A-Za-z_]\w*\.[A-Za-z_]\w*)\s*\(", reference.source)
-                            for reference in references
-                        ]
-                        if relation == "calls"
-                        else []
-                    )
-                    receiver_names = {match.group(1) for match in qualified if match}
                     resolved_name = (
-                        next(iter(receiver_names))
-                        if qualified
-                        and all(qualified)
-                        and len(receiver_names) == 1
-                        and any(
-                            binding.binding_kind in {"module", "namespace"}
-                            for binding in bindings_by_local.get(
-                                next(iter(receiver_names)).split(".", 1)[0], []
-                            )
-                        )
+                        _qualified_call_name(name, references, bindings_by_local)
+                        if relation == "calls"
                         else name
                     )
                     resolution = _resolve_call_target(
@@ -491,6 +474,38 @@ def _insert_edges(
                             )
                         )
 
+        # Calls outside every function and class belong to the file itself.
+        module_references: Dict[str, List[ParsedReference]] = defaultdict(list)
+        for module_reference in parsed.module_calls:
+            module_references[module_reference.name].append(module_reference)
+        for name, references in module_references.items():
+            resolution = _resolve_call_target(
+                _qualified_call_name(name, references, bindings_by_local),
+                current_file_id,
+                batch.symbol_by_name,
+                batch.node_to_file_node,
+                batch.node_kind_by_id,
+                bindings_by_local,
+            )
+            if resolution.target:
+                edge_rows.append(
+                    _resolved_edge(current_file_id, resolution.target, "calls", resolution)
+                )
+            for reference in references:
+                occurrence_rows.append(
+                    _edge_occurrence(
+                        current_file_id,
+                        resolution.target,
+                        "calls",
+                        current_file_id,
+                        None,
+                        name,
+                        reference.start_line,
+                        reference.end_line,
+                        reference.source,
+                        resolution,
+                    )
+                )
     if edge_rows:
         index.conn.executemany(
             """

@@ -12,6 +12,14 @@ The repository index is stored at `.csegraph/index.db`. `csegraph index` builds
 and validates a new database beside the active database, then replaces the
 active database atomically. A failed build leaves the active database intact.
 Successful replacement leaves no backup or migration artifact.
+A call belongs to the smallest unit that contains it. A call inside a function, including
+a nested function, a decorator, a parameter default, or an annotation, belongs to that
+function. A call in a class body belongs to the class. A call in no function or class,
+such as a script's `if __name__ == "__main__":` block, belongs to the file: the edge's
+source is the file, and `graph` and `context` list that file as a caller. A call resolves
+by same-file name, explicit import, or a module attribute. Failing those, it resolves to a
+definition when the member name is defined once in the repository in the caller's language
+and is not a built-in method name; such an edge is `INFERRED` with confidence 0.6.
 
 Context retrieval automatically builds a missing index for repositories with at
 most 500 discoverable source files. Larger repositories and incompatible indexes
