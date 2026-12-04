@@ -2,6 +2,23 @@
 
 All notable changes to CseGraph are recorded here.
 
+## Unreleased
+
+### Fixed
+
+- `graph` reports an ambiguity when a module-level function and a method share a
+  bare name (`head` and `Session.head`) instead of returning the function silently.
+- Indexing a minified bundle no longer stores the whole one-line file as the signature
+  and source of every symbol. A 500 KB file of 14,000 functions needed more than 20 GB
+  of memory and now needs 94 MB.
+
+### Added
+
+- `tools/benchmarks/competitor_ops.py` and a rewritten `competitor_lookup.py` compare
+  CseGraph with codegraph, CodeGraphContext, and Graphify on lookup accuracy,
+  duplicate names, latency, index cost, incremental updates, robustness, and
+  determinism, for Python, JavaScript, and TypeScript. Results are in `docs/benchmarks.md`.
+
 ## 2.1.1
 
 ### Fixed

@@ -356,19 +356,24 @@ def _resolve_graph_node(
         """,
         (candidate,),
     ).fetchall()
-    if not matches:
-        # Methods are stored as ``Class.method``; symbol_lookup also maps the bare name.
-        matches = index.conn.execute(
-            """
-            SELECT s.id, f.path, s.start_line FROM symbol_lookup AS l
-            JOIN symbols AS s ON s.id = l.symbol_id
-            JOIN files AS f ON f.id = s.file_id
-            WHERE l.lookup_name = ?
-            ORDER BY s.start_line, s.id
-            LIMIT 6
-            """,
-            (candidate,),
-        ).fetchall()
+    # Methods are stored as ``Class.method``; symbol_lookup also maps the bare name. A function
+    # and a method can share a bare name, so look there even when an exact match was found.
+    known = {str(row["id"]) for row in matches}
+    for row in index.conn.execute(
+        """
+        SELECT s.id, f.path, s.start_line FROM symbol_lookup AS l
+        JOIN symbols AS s ON s.id = l.symbol_id
+        JOIN files AS f ON f.id = s.file_id
+        WHERE l.lookup_name = ?
+        ORDER BY f.path, s.start_line, s.id
+        LIMIT 6
+        """,
+        (candidate,),
+    ).fetchall():
+        if str(row["id"]) not in known:
+            known.add(str(row["id"]))
+            matches.append(row)
+    matches = sorted(matches, key=lambda row: (row["path"], row["start_line"], row["id"]))[:6]
     if len(matches) > 1:
         listed = ", ".join(f"{row['path']}:{row['start_line']}" for row in matches[:5])
         raise ValueError(

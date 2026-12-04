@@ -112,21 +112,22 @@ See [architecture and contracts](docs/architecture.md) for fields, limits, and f
 
 ## How it compares
 
-Measured on four Python repositories with ground truth from Python's `ast`
-(120 caller lookups per tool; method and caveats in
-[docs/benchmarks.md](docs/benchmarks.md)):
+Measured on 16 repositories (12 Python, 4 JavaScript and TypeScript), 1,811 caller lookups
+per tool, with ground truth from real parsers
+([docs/benchmarks.md](docs/benchmarks.md) has the method, every aspect, and the caveats):
 
-| Tool | Caller recall | Index time, 4 repos | Query p50 | Peak memory on a 1,100-file repo |
-|---|---:|---:|---:|---:|
-| CseGraph 2.1.1 | 0.95 | 4.3 s | 0.06 s | 184 MB |
-| [codegraph](https://github.com/colbymchenry/codegraph) 1.6.7 | 0.97 | 5.6 s | 0.09 s | 602 MB |
-| [CodeGraphContext](https://github.com/CodeGraphContext/CodeGraphContext) 0.6.13 | 0.87 | 615 s | 10.7 s | 3.8 GB |
-| [Graphify](https://github.com/Graphify-Labs/graphify) 0.9.124 | 0.72 | 15.0 s | 0.17 s | 290 MB |
+| Tool | Caller recall | Precision | Query p50 | Index, 4,641-file repo |
+|---|---:|---:|---:|---|
+| [codegraph](https://github.com/colbymchenry/codegraph) 1.6.7 | 0.90 | 0.995 | 0.09 s | 33 s, 4.1 GB |
+| [CodeGraphContext](https://github.com/CodeGraphContext/CodeGraphContext) 0.6.13 | 0.83 | 0.985 | 10.8 s | over 60 min at 1,510 files |
+| CseGraph 2.1.1 | 0.82 | 1.000 | 0.06 s | 72 s, 1.9 GB |
+| [Graphify](https://github.com/Graphify-Labs/graphify) 0.9.125 | 0.69 | 0.968 | 0.39 s | 63 s, 1.9 GB |
 
-CseGraph is the fastest and smallest of the four and less complete than
-codegraph at finding callers. In a 45-run agent pilot, every arm solved every
-task, so these results do not show that any tool helps an agent finish more work.
-Python only; other languages are not benchmarked.
+CseGraph has the fastest queries, sub-second incremental updates, and no wrong callers, and
+it finds fewer callers than codegraph: 0.90 against 0.93 on Python and 0.56 against 0.80 on
+JavaScript and TypeScript. It misses calls made outside any function and some JavaScript
+function forms. In a 45-run agent pilot every arm solved every task, so these results do not
+show that any tool helps an agent finish more work.
 
 ## Documentation
 
