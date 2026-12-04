@@ -4,8 +4,19 @@ All notable changes to CseGraph are recorded here.
 
 ## Unreleased
 
+### Changed
+
+- A call made outside every function and class, such as a script's
+  `if __name__ == "__main__":` block or a top-level statement, is recorded as a `calls`
+  edge from the file, so `graph` and `context` list the calling file as a caller. On the
+  16-repository benchmark Python caller recall rose from 0.90 to 0.95 and JavaScript and
+  TypeScript from 0.56 to 0.63; precision stayed at 1.000. Run `csegraph index` once to
+  pick up the new edges in an existing index.
+
 ### Fixed
 
+- Unique-name call inference no longer links a call in one language to a definition in
+  another (a JavaScript `get_format()` to the Python `get_format`).
 - `graph` reports an ambiguity when a module-level function and a method share a
   bare name (`head` and `Session.head`) instead of returning the function silently.
 - Indexing a minified bundle no longer stores the whole one-line file as the signature
