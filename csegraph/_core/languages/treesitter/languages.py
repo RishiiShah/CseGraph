@@ -244,6 +244,8 @@ def make_typescript_config() -> LanguageConfig:
         export_type="export_statement",
         lambda_decl_types=frozenset({"lexical_declaration", "variable_declaration"}),
         lambda_value_type="arrow_function",
+        assigned_function_statement="expression_statement",
+        function_value_types=frozenset({"function_expression", "arrow_function", "function"}),
         heritage_type="class_heritage",
         heritage_clause_types=frozenset({"extends_clause", "implements_clause"}),
         extra_excluded_dirs=frozenset({"node_modules"}),
