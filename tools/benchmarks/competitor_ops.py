@@ -192,7 +192,7 @@ def _source_files(repo: Path, language: str) -> list[str]:
         rel
         for rel in listed
         if rel
-        and not rel.endswith(".d.ts")
+        and not rel.endswith((".d.ts", ".d.cts", ".d.mts"))
         and "/test" not in rel
         and not rel.startswith(("test", "docs", "examples"))
         and (repo / rel).is_file()
