@@ -86,6 +86,6 @@ def test_calls_in_a_nested_function_belong_to_the_arrow_symbol(tmp_path: Path) -
     assert set(symbols["outer"].calls) == {"deep", "top"}
 
 
-def test_assignment_inside_a_function_body_is_not_a_symbol(tmp_path: Path) -> None:
+def test_assignment_inside_a_function_body_is_a_symbol(tmp_path: Path) -> None:
     text = "function setup() {\n  local.handler = function () { return 1; };\n}\n"
-    assert set(_symbols(_parse(tmp_path, "m.js", text))) == {"setup"}
+    assert set(_symbols(_parse(tmp_path, "m.js", text))) == {"setup", "local.handler"}

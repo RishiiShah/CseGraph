@@ -591,6 +591,10 @@ class TreeSitterParser(BaseParser):
                     symbols,
                     file_is_test,
                 )
+                if cfg.nested_functions:
+                    self._walk_non_function_declarators(
+                        child, rel_path, lines, symbols, file_is_test
+                    )
             elif child.type in cfg.impl_types:
                 self._extract_impl_block(
                     child,
@@ -611,9 +615,13 @@ class TreeSitterParser(BaseParser):
                     class_name,
                     class_map,
                 )
+            elif cfg.nested_functions:
+                self._walk_nested_functions(child, rel_path, lines, symbols, file_is_test)
 
         if top_level:
             self._fixup_methods(symbols, class_map)
+            if cfg.nested_functions:
+                self._separate_duplicate_ids(symbols)
 
     def _extract_class(
         self,
@@ -710,6 +718,7 @@ class TreeSitterParser(BaseParser):
         cfg = self._config
         name = _name_of(node, cfg.class_name_field)
         if not name:
+            self._extract_nested_functions(node, rel_path, lines, symbols, file_is_test)
             return
         effective_node = node
         if (
@@ -780,6 +789,7 @@ class TreeSitterParser(BaseParser):
                 is_test=is_test,
             )
         )
+        self._extract_nested_functions(node, rel_path, lines, symbols, file_is_test)
 
     def _extract_arrow_functions(
         self,
@@ -840,6 +850,7 @@ class TreeSitterParser(BaseParser):
                     is_test=is_test,
                 )
             )
+            self._extract_nested_functions(value, rel_path, lines, symbols, file_is_test)
 
     def _extract_assigned_function(
         self,
@@ -891,6 +902,71 @@ class TreeSitterParser(BaseParser):
                 is_test=is_test,
             )
         )
+        self._extract_nested_functions(value, rel_path, lines, symbols, file_is_test)
+
+    def _extract_nested_functions(
+        self,
+        owner: Node,
+        rel_path: str,
+        lines: List[str],
+        symbols: List[ParsedSymbol],
+        file_is_test: bool,
+    ) -> None:
+        """Index named functions declared inside ``owner`` at any depth.
+
+        Each nested function becomes a symbol with its own calls. The enclosing function
+        keeps those calls too, so a caller of a helper is still found through its enclosing
+        function. A nested function emits its own nested functions, so the walk stops at it.
+        Classes are not entered.
+        """
+        if not self._config.nested_functions:
+            return
+        self._walk_nested_functions(owner, rel_path, lines, symbols, file_is_test)
+
+    def _walk_nested_functions(
+        self,
+        node: Node,
+        rel_path: str,
+        lines: List[str],
+        symbols: List[ParsedSymbol],
+        file_is_test: bool,
+    ) -> None:
+        cfg = self._config
+        for child in node.children:
+            if child.type in cfg.class_types or child.type == "method_definition":
+                continue
+            if child.type in cfg.function_types:
+                self._extract_function(child, rel_path, lines, symbols, file_is_test)
+            elif child.type in cfg.lambda_decl_types:
+                self._extract_arrow_functions(child, rel_path, lines, symbols, file_is_test)
+                self._walk_non_function_declarators(child, rel_path, lines, symbols, file_is_test)
+            elif self._assigned_function(child) is not None:
+                self._extract_assigned_function(child, rel_path, lines, symbols, file_is_test)
+            else:
+                self._walk_nested_functions(child, rel_path, lines, symbols, file_is_test)
+
+    def _walk_non_function_declarators(
+        self,
+        declaration: Node,
+        rel_path: str,
+        lines: List[str],
+        symbols: List[ParsedSymbol],
+        file_is_test: bool,
+    ) -> None:
+        """Look for nested functions in ``const x = call(() => { function h() {} })``."""
+        for declarator in declaration.children:
+            if declarator.type == "variable_declarator" and not self._function_declarator(
+                declarator
+            ):
+                self._walk_nested_functions(declarator, rel_path, lines, symbols, file_is_test)
+
+    def _separate_duplicate_ids(self, symbols: List[ParsedSymbol]) -> None:
+        """Give a repeated node id its start line, so neither symbol overwrites the other."""
+        seen: set[str] = set()
+        for symbol in symbols:
+            if symbol.node_id in seen:
+                symbol.node_id = f"{symbol.node_id}@{symbol.start_line}"
+            seen.add(symbol.node_id)
 
     def _extract_impl_block(
         self,
