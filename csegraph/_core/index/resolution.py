@@ -12,6 +12,7 @@ from typing import Dict, List, Mapping, Optional, Sequence
 
 from csegraph._core.index.lookups import _LazyModuleLookup
 from csegraph._core.index.repository import ProjectIndex
+from csegraph._core.languages.rust_std_members import RUST_STD_FUNCTIONS, RUST_STD_MEMBER_NAMES
 from csegraph._core.languages.types import ParsedFile, ParsedImport, ParsedReference, ParsedSymbol
 from csegraph._core.text.compression import compact_json
 
@@ -60,6 +61,10 @@ _COMMON_MEMBER_NAMES = (
         }
     )
 )
+
+
+# Functions in the Rust prelude. A bare call such as `drop(x)` is the standard one.
+_RUST_PRELUDE_FUNCTIONS = frozenset({"drop"})
 
 
 @dataclass(frozen=True)
@@ -302,8 +307,19 @@ def _resolve_call_target(
     node_to_file_node: Dict[str, str],
     node_kind_by_id: Dict[str, str],
     bindings_by_local: Dict[str, List[_ImportBinding]],
+    references: Sequence[ParsedReference] = (),
+    owner: str = "",
 ) -> _TargetResolution:
-    del node_kind_by_id
+    if current_file_id.endswith(".rs") and any("form" in r.metadata for r in references):
+        return _resolve_rust_call(
+            symbol,
+            references,
+            owner,
+            current_file_id,
+            symbol_by_name,
+            node_to_file_node,
+            node_kind_by_id,
+        )
     candidates = sorted(set(symbol_by_name.get(symbol, [])))
     local = tuple(
         node_id for node_id in candidates if node_to_file_node.get(node_id) == current_file_id
@@ -359,6 +375,104 @@ def _resolve_call_target(
         return unique
     status = "ambiguous" if len(candidates) > 1 else "unresolved"
     return _TargetResolution(None, status, "unbound_name", tuple(candidates))
+
+
+def _rust_modules_of(file_id: str) -> frozenset[str]:
+    """Module names a Rust file can be reached by: its own (``walk`` for ``src/walk.rs`` and
+    ``src/walk/mod.rs``) and its directories, because a parent module re-exports its children
+    (``time::sleep_until`` is defined in ``time/sleep.rs``)."""
+    parts = file_id.removeprefix("file::").split("/")
+    stem = parts[-1].removesuffix(".rs")
+    names = set(parts[:-1])
+    if stem not in {"mod", "lib", "main"}:
+        names.add(stem)
+    return frozenset(names)
+
+
+def _resolve_rust_call(
+    name: str,
+    references: Sequence[ParsedReference],
+    owner: str,
+    current_file_id: str,
+    symbol_by_name: Mapping[str, Sequence[str]],
+    node_to_file_node: Mapping[str, str],
+    node_kind_by_id: Mapping[str, str],
+) -> _TargetResolution:
+    """Resolve a Rust call from how it was written, not from its bare name.
+
+    ``self.go()`` and ``Self::go()`` reach the enclosing type's method. ``Type::go()`` reaches
+    a repository type's method, and never a repository function when ``Type`` is external
+    (``Mutex::lock``). ``go()`` and ``module::go()`` reach a function. ``value.go()`` has an
+    unknown receiver, so it reaches a unique repository method unless the standard library
+    defines a member of that name (``lock``, ``from``, ``is_empty``): then it stays unlinked.
+    """
+
+    def rust(node_ids: Sequence[str]) -> List[str]:
+        return [n for n in node_ids if node_to_file_node.get(n, "").endswith(".rs")]
+
+    def of_kind(node_ids: Sequence[str], kind: str) -> List[str]:
+        return [n for n in node_ids if node_kind_by_id.get(n) == kind]
+
+    def in_type(type_name: str) -> List[str]:
+        return sorted(set(rust(symbol_by_name.get(f"{type_name}.{name}", []))))
+
+    named = sorted(set(rust(symbol_by_name.get(name, []))))
+    functions = of_kind(named, "function")
+    methods = of_kind(named, "method")
+    found: set[str] = set()
+    typed = False
+    for reference in references:
+        form = reference.metadata.get("form", "free")
+        qualifier = reference.metadata.get("qualifier", "")
+        last = re.sub(r"<.*", "", qualifier.rsplit("::", 1)[-1]).strip()
+        if form == "self":
+            if owner:
+                hits = in_type(owner)
+                typed = typed or bool(hits)
+                found.update(hits if len(hits) == 1 else [])
+        elif form == "path":
+            if last == "Self" and owner:
+                hits = in_type(owner)
+                typed = typed or bool(hits)
+                found.update(hits if len(hits) == 1 else [])
+            elif last[:1].isupper():
+                hits = in_type(last)
+                typed = typed or bool(hits)
+                found.update(hits if len(hits) == 1 else [])
+            elif last in {"crate", "self", "super"}:
+                local = [n for n in functions if node_to_file_node.get(n) == current_file_id]
+                chosen = local or functions
+                if len(chosen) == 1:
+                    found.update(chosen)
+            else:
+                # `module::go()`: a function that lives in a module of that name. When no
+                # repository module matches and the standard library has that function in
+                # that module (`panic::catch_unwind`), the call is the standard one.
+                chosen = [
+                    n for n in functions if last in _rust_modules_of(node_to_file_node.get(n, ""))
+                ]
+                if not chosen and f"{last}::{name}" not in RUST_STD_FUNCTIONS:
+                    local = [n for n in functions if node_to_file_node.get(n) == current_file_id]
+                    chosen = local or functions
+                if len(chosen) == 1:
+                    found.update(chosen)
+        elif form == "member":
+            if name not in RUST_STD_MEMBER_NAMES and len(methods) == 1:
+                found.update(methods)
+        elif name not in _RUST_PRELUDE_FUNCTIONS:
+            local = [n for n in functions if node_to_file_node.get(n) == current_file_id]
+            chosen = local or functions
+            if len(chosen) == 1:
+                found.update(chosen)
+    if len(found) == 1:
+        target = next(iter(found))
+        same_file = node_to_file_node.get(target) == current_file_id
+        status = "resolved" if (typed or same_file) else "inferred"
+        strategy = "rust_type_method" if typed else ("same_file" if same_file else "unique_name")
+        return _TargetResolution(target, status, strategy, (target,))
+    if len(found) > 1:
+        return _TargetResolution(None, "ambiguous", "rust_call_form", tuple(sorted(found)))
+    return _TargetResolution(None, "unresolved", "rust_call_form", ())
 
 
 _JS_FAMILY_SUFFIXES = frozenset({".js", ".mjs", ".cjs", ".jsx", ".ts", ".mts", ".cts", ".tsx"})

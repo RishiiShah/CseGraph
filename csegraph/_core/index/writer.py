@@ -420,6 +420,8 @@ def _insert_edges(
                         batch.node_to_file_node,
                         batch.node_kind_by_id,
                         bindings_by_local,
+                        references if relation == "calls" else (),
+                        symbol.name.split(".")[0] if symbol.kind == "method" else "",
                     )
                     if relation == "calls":
                         call_resolutions[name] = resolution
@@ -486,6 +488,7 @@ def _insert_edges(
                 batch.node_to_file_node,
                 batch.node_kind_by_id,
                 bindings_by_local,
+                references,
             )
             if resolution.target:
                 edge_rows.append(

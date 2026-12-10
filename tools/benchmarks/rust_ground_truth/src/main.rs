@@ -3,7 +3,9 @@
 //! Usage: rust_ground_truth REPO_ROOT < files.json
 //!   files.json is a JSON array of repository-relative `.rs` paths.
 //! Output: {"defs": {name: [[path, line, kind, qualified, start_line]]},
-//!          "calls": {name: [path]}, "parsed": N, "failed": N}
+//!          "calls": {name: [path]}, "members": [name], "parsed": N, "failed": N}
+//! `members` holds the names a caller could use as `value.name()`: public methods with a
+//! `self` receiver, receiver methods of trait impls, and receiver trait method declarations.
 //!
 //! Definitions: free functions, nested functions, impl methods, and trait methods that have
 //! a default body (kind "function"); structs, enums, unions, traits, and type aliases
@@ -11,7 +13,8 @@
 //! `line` is the line of the `fn` keyword; `start_line` is the first attribute or
 //! visibility line. Calls: every call expression and method call, keyed by the callee's last
 //! path segment (`a::b()` and `x.b()` both count as `b`). Arguments of macros whose body
-//! parses as comma separated expressions (`println!`, `assert_eq!`, `vec!`) count as calls.
+//! parses as comma separated expressions (`println!`, `assert_eq!`, `vec!`) or as statements
+//! count as calls. Calls inside macros of any other shape are not in the truth.
 //! A call to the enclosing function's own name is ignored, as in the Python and JS truth.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -27,6 +30,8 @@ struct Collector<'a> {
     rel: &'a str,
     defs: &'a mut BTreeMap<String, Vec<(String, usize, &'static str, String, usize)>>,
     calls: &'a mut BTreeMap<String, BTreeSet<String>>,
+    members: &'a mut BTreeSet<String>,
+    trait_impl: Vec<bool>,
     functions: Vec<String>,
     owners: Vec<String>,
 }
@@ -92,12 +97,21 @@ impl<'ast> Visit<'ast> for Collector<'_> {
             None => name.clone(),
         };
         self.add_def(&name, line, "function", qualified, start);
+        if node.sig.receiver().is_some()
+            && (!matches!(node.vis, syn::Visibility::Inherited)
+                || self.trait_impl.last().copied().unwrap_or(false))
+        {
+            self.members.insert(name.clone());
+        }
         self.functions.push(name);
         visit::visit_impl_item_fn(self, node);
         self.functions.pop();
     }
 
     fn visit_trait_item_fn(&mut self, node: &'ast TraitItemFn) {
+        if node.sig.receiver().is_some() {
+            self.members.insert(node.sig.ident.to_string());
+        }
         if node.default.is_none() {
             return;
         }
@@ -116,7 +130,9 @@ impl<'ast> Visit<'ast> for Collector<'_> {
 
     fn visit_item_impl(&mut self, node: &'ast syn::ItemImpl) {
         self.owners.push(Self::owner_name(&node.self_ty));
+        self.trait_impl.push(node.trait_.is_some());
         visit::visit_item_impl(self, node);
+        self.trait_impl.pop();
         self.owners.pop();
     }
 
@@ -178,6 +194,10 @@ impl<'ast> Visit<'ast> for Collector<'_> {
             for expr in &args {
                 self.visit_expr(expr);
             }
+        } else if let Ok(stmts) = node.parse_body_with(syn::Block::parse_within) {
+            for stmt in &stmts {
+                self.visit_stmt(stmt);
+            }
         }
         visit::visit_macro(self, node);
     }
@@ -190,6 +210,7 @@ fn main() {
     let files: Vec<String> = serde_json::from_str(&input).expect("files.json must be a JSON array");
     let mut defs = BTreeMap::new();
     let mut calls = BTreeMap::new();
+    let mut members = BTreeSet::new();
     let (mut parsed, mut failed) = (0usize, 0usize);
     for rel in &files {
         let Ok(text) = std::fs::read_to_string(Path::new(&root).join(rel)) else {
@@ -205,6 +226,8 @@ fn main() {
             rel,
             defs: &mut defs,
             calls: &mut calls,
+            members: &mut members,
+            trait_impl: Vec::new(),
             functions: Vec::new(),
             owners: Vec::new(),
         };
@@ -223,7 +246,8 @@ fn main() {
     let calls_json: BTreeMap<_, _> =
         calls.into_iter().map(|(name, set)| (name, set.into_iter().collect::<Vec<_>>())).collect();
     let out = serde_json::json!({
-        "defs": defs_json, "calls": calls_json, "parsed": parsed, "failed": failed,
+        "defs": defs_json, "calls": calls_json, "members": members,
+        "parsed": parsed, "failed": failed,
     });
     print!("{out}");
 }

@@ -1,0 +1,229 @@
+"""Caller lookup against type-resolved ground truth.
+
+`competitor_lookup` scores callers by name, so it cannot see a false link: if CseGraph
+reports `main.rs` as a caller of the repository's only `lock()` because `main.rs` calls
+`mutex.lock()`, the name-based truth agrees. This benchmark takes its truth from a compiler
+front end instead (rust-analyzer for Rust), so a caller counts only if the call really
+resolves to that definition.
+
+Targets are functions whose name is defined once in the repository. Common and std-shadowing
+names are not excluded, because they are where false links appear. Each target is "exposed"
+when some file calls a function of that name that is not this definition (by the name-based
+truth), and "clean" otherwise. Exposure is the number that matters: it is the rate at which
+name matching alone would be wrong.
+
+Run: python -m tools.benchmarks.semantic_lookup --language rust --repos sandbox/rs_fd ...
+Output: benchmark_results/semantic_lookup_<language>.json
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+import tempfile
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from tools.benchmarks.cochange_replay import _validate_benchmark_source
+from tools.benchmarks.competitor_lookup import (
+    REPO_ROOT,
+    CseGraph,
+    Runner,
+    _fresh_copy,
+    _rust_truth,
+)
+
+
+@dataclass
+class Target:
+    name: str
+    path: str
+    line: int
+    callers: frozenset[str]
+    name_callers: frozenset[str]
+
+    @property
+    def exposed(self) -> bool:
+        return bool(self.name_callers - self.callers)
+
+
+def rust_targets(repo: Path, work: Path) -> tuple[list[Target], dict[str, Any]]:
+    from tools.benchmarks.rust_semantic_truth import semantic_truth
+
+    defs, name_calls, _ = _rust_truth(repo)
+    semantic, analysed = semantic_truth(repo, work)
+    by_name: dict[str, list[Any]] = {}
+    for entry in semantic:
+        by_name.setdefault(entry.name, []).append(entry)
+    targets: list[Target] = []
+    for name, entries in sorted(by_name.items()):
+        syn_defs = defs.get(name, [])
+        if len(entries) != 1 or len(syn_defs) != 1 or syn_defs[0][2] != "function":
+            continue
+        entry = entries[0]
+        if entry.path != syn_defs[0][0] or abs(entry.line - syn_defs[0][1]) > 2:
+            continue
+        targets.append(
+            Target(
+                name,
+                entry.path,
+                entry.line,
+                frozenset(entry.callers),
+                frozenset(name_calls.get(name, set())),
+            )
+        )
+    counts = {"semantic_definitions": len(semantic), "unique_targets": len(targets)}
+    return targets, {**counts, "analysed": analysed}
+
+
+ADAPTERS = {"rust": rust_targets}
+
+
+def sample(targets: list[Target], per_repo: int) -> list[Target]:
+    """Half exposed, half clean, evenly spaced through each group."""
+    exposed = [t for t in targets if t.exposed]
+    clean = [t for t in targets if not t.exposed]
+
+    def stride(group: list[Target], count: int) -> list[Target]:
+        if len(group) <= count:
+            return group
+        step = len(group) / count
+        return [group[int(i * step)] for i in range(count)]
+
+    half = per_repo // 2
+    chosen = stride(exposed, half)
+    chosen += stride(clean, per_repo - len(chosen))
+    return chosen
+
+
+def evaluate(
+    tool: CseGraph, repo: Path, targets: list[Target], analysed: set[str] | None = None
+) -> list[dict[str, Any]]:
+    rows = []
+    for target in targets:
+        answer = tool.query(repo, target.name)
+        found = set(answer.callers)
+        # A caller in a file the truth never analysed (inactive cfg) cannot be judged.
+        unverifiable = sorted(f for f in found if analysed is not None and f not in analysed)
+        found -= set(unverifiable)
+        truth = set(target.callers)
+        definition_ok = answer.path == target.path and answer.line is not None
+        rows.append(
+            {
+                "name": target.name,
+                "exposed": target.exposed,
+                "definition_ok": bool(definition_ok),
+                "ambiguous": answer.ambiguous,
+                "expected": len(truth),
+                "found": len(found),
+                "true_positive": len(found & truth),
+                "false_links": sorted(found - truth),
+                "unverifiable": unverifiable,
+                "missed": sorted(truth - found),
+            }
+        )
+    return rows
+
+
+def summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    answered = [r for r in rows if r["definition_ok"]]
+    found = sum(r["found"] for r in answered)
+    expected = sum(r["expected"] for r in answered)
+    true_positive = sum(r["true_positive"] for r in answered)
+    with_false = [r for r in answered if r["false_links"]]
+    no_callers = [r for r in answered if r["expected"] == 0]
+    return {
+        "targets": len(rows),
+        "definition_rate": round(len(answered) / len(rows), 3) if rows else None,
+        "micro_precision": round(true_positive / found, 3) if found else None,
+        "micro_recall": round(true_positive / expected, 3) if expected else None,
+        "targets_with_a_false_link": len(with_false),
+        "false_link_rate": round(len(with_false) / len(answered), 3) if answered else None,
+        "no_caller_targets": len(no_callers),
+        "no_caller_targets_given_callers": sum(1 for r in no_callers if r["found"]),
+        "ambiguous_answers": sum(1 for r in rows if r["ambiguous"]),
+        "unverifiable_callers": sum(len(r["unverifiable"]) for r in rows),
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--language", choices=sorted(ADAPTERS), required=True)
+    parser.add_argument("--repos", nargs="+", required=True)
+    parser.add_argument("--per-repo", type=int, default=300)
+    parser.add_argument("--csegraph", default=str(Path(sys.executable).with_name("csegraph")))
+    parser.add_argument("--output", type=Path)
+    args = parser.parse_args(argv)
+    output = (
+        args.output or REPO_ROOT / "benchmark_results" / f"semantic_lookup_{args.language}.json"
+    )
+    for rel in args.repos:
+        _validate_benchmark_source(REPO_ROOT / rel)
+    report: dict[str, Any] = {"language": args.language, "per_repo": args.per_repo, "repos": {}}
+    all_rows: list[dict[str, Any]] = []
+    with tempfile.TemporaryDirectory(prefix="semantic_lookup_") as tmp:
+        work = Path(tmp)
+        home = work / "home"
+        home.mkdir()
+        runner = Runner(
+            {
+                "HOME": str(home),
+                "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+                "LANG": "en_US.UTF-8",
+                "COLUMNS": "100000",
+                # rustup needs the real toolchain location, not the throwaway HOME.
+                "RUSTUP_HOME": os.environ.get("RUSTUP_HOME", str(Path.home() / ".rustup")),
+                "CARGO_HOME": os.environ.get("CARGO_HOME", str(Path.home() / ".cargo")),
+            }
+        )
+        tool = CseGraph(args.csegraph, runner)
+        for rel in args.repos:
+            source = REPO_ROOT / rel
+            copy = work / "copy" / source.name
+            _fresh_copy(source, copy)
+            commit = subprocess.run(
+                ["git", "rev-parse", "--short", "HEAD"], cwd=source, capture_output=True, text=True
+            ).stdout.strip()
+            targets, counts = ADAPTERS[args.language](copy, work)
+            analysed = counts.pop("analysed", None)
+            counts["files_analysed_by_truth"] = len(analysed) if analysed is not None else None
+            chosen = sample(targets, args.per_repo)
+            rc, err, seconds, _, _ = tool.index(copy)
+            if rc != 0:
+                report["repos"][source.name] = {"index_failed": err}
+                print(json.dumps({"repo": source.name, "index_failed": rc}), flush=True)
+                continue
+            rows = evaluate(tool, copy, chosen, analysed)
+            all_rows += rows
+            exposed = [r for r in rows if r["exposed"]]
+            clean = [r for r in rows if not r["exposed"]]
+            entry = {
+                "commit": commit,
+                **counts,
+                "exposed_targets_available": sum(1 for t in targets if t.exposed),
+                "all": summarize(rows),
+                "exposed": summarize(exposed) if exposed else None,
+                "clean": summarize(clean) if clean else None,
+                "rows": rows,
+            }
+            report["repos"][source.name] = entry
+            print(json.dumps({"repo": source.name, **entry["all"]}), flush=True)
+    exposed_all = [r for r in all_rows if r["exposed"]]
+    clean_all = [r for r in all_rows if not r["exposed"]]
+    report["summary"] = {
+        "all": summarize(all_rows) if all_rows else None,
+        "exposed": summarize(exposed_all) if exposed_all else None,
+        "clean": summarize(clean_all) if clean_all else None,
+    }
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps(report["summary"], indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

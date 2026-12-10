@@ -44,6 +44,11 @@ class LanguageConfig:
     # Index named functions declared inside other functions (`function helper() {}` and
     # `const helper = () => {}`) as symbols of their own.
     nested_functions: bool = False
+    # Invocations whose arguments are an untyped token tree, such as Rust's `println!(f(x))`.
+    # A name followed directly by a parenthesised group inside one counts as a call.
+    macro_call_types: FrozenSet[str] = frozenset()
+    # Record how each call was written (free, self, path, member) in its reference metadata.
+    call_forms: bool = False
 
     heritage_type: str = ""
     heritage_clause_types: FrozenSet[str] = frozenset()

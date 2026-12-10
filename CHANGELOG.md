@@ -4,8 +4,35 @@ All notable changes to CseGraph are recorded here.
 
 ## Unreleased
 
+### Added
+
+- Rust (`.rs`) is indexed: functions, methods (named `Type.method`, with generic and trait
+  `impl` blocks reduced to the bare type), structs, enums, unions, traits, nested
+  functions, items defined inside item macros (`cfg_time! { pub fn ... }`), and calls
+  inside macro arguments (`println!("{}", f(x))`). The `target/` directory is skipped. New
+  runtime dependency: `tree-sitter-rust`. Run `csegraph index` on a Rust repository to use it.
+- Rust calls resolve from how they were written: `self.go()` and `Self::go()` reach the
+  enclosing type, `Type::go()` reaches a repository type's method and never a function when
+  `Type` is external, `module::go()` follows module and directory names, and `value.go()` on an
+  unknown receiver is not linked to a repository method when the standard library has a
+  method of that name (names read from rustdoc, `tools/generate_rust_std_names.py`). Against
+  rust-analyzer's type-resolved truth on six repositories (1,800 targets) micro precision
+  rose from 0.639 to 0.878 and recall fell from 0.977 to 0.881; for names that something else
+  shares, precision rose from 0.389 to 0.693. See `docs/benchmarks.md` for the method, the
+  numbers per repository, and what the truth cannot see.
+- `tools/benchmarks/semantic_lookup.py` scores caller lookup against type-resolved truth, with
+  `tools/benchmarks/rust_semantic_truth.py` (rust-analyzer LSIF) and a `syn`-based name truth
+  (`tools/benchmarks/rust_ground_truth`). `tools/bootstrap_language_corpora.py` clones the
+  pinned corpora.
+
 ### Changed
 
+- `graph` and `context --target` prefer an exact-case symbol name and fall back to a
+  case-insensitive match only when nothing matches exactly, so `batch` (a function) is not
+  ambiguous with `Batch` (a type). On the Python benchmark this removed a false ambiguity
+  between the overloaded `progressbar` function and the `ProgressBar` class (requests, click,
+  and fastapi definition rate rose by 0.6 to 1.5 points; JavaScript and TypeScript were
+  unchanged).
 - A call made outside every function and class, such as a script's
   `if __name__ == "__main__":` block or a top-level statement, is recorded as a `calls`
   edge from the file, so `graph` and `context` list the calling file as a caller. On the
