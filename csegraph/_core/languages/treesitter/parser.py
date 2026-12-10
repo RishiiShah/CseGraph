@@ -35,6 +35,23 @@ def _node_text(node: Node) -> str:
     return node.text.decode("utf-8") if node.text else ""
 
 
+def _type_name(node: Node) -> str:
+    """The bare name of a type: ``Foo`` for ``Foo<T>``, ``&Foo``, and ``module::Foo``."""
+    for _ in range(8):
+        if node.type == "generic_type":
+            inner = node.child_by_field_name("type")
+        elif node.type == "scoped_type_identifier":
+            inner = node.child_by_field_name("name")
+        elif node.type in {"reference_type", "pointer_type"}:
+            inner = node.child_by_field_name("type")
+        else:
+            break
+        if inner is None:
+            break
+        node = inner
+    return _node_text(node)
+
+
 def _name_of(node: Node, field: str = "name") -> str:
     name_node = node.child_by_field_name(field)
     if name_node:
@@ -620,8 +637,10 @@ class TreeSitterParser(BaseParser):
 
         if top_level:
             self._fixup_methods(symbols, class_map)
-            if cfg.nested_functions:
+            if cfg.nested_functions or cfg.repeatable_definitions:
                 self._separate_duplicate_ids(symbols)
+            if cfg.repeatable_definitions:
+                symbols.sort(key=lambda symbol: symbol.parent_symbol_id is not None)
 
     def _extract_class(
         self,
@@ -979,7 +998,7 @@ class TreeSitterParser(BaseParser):
     ) -> None:
         cfg = self._config
         type_node = node.child_by_field_name(cfg.impl_type_field)
-        impl_name = _node_text(type_node) if type_node else ""
+        impl_name = _type_name(type_node) if type_node else ""
         if not impl_name:
             return
         parent_id = class_map.get(impl_name)
@@ -1167,6 +1186,11 @@ class TreeSitterParser(BaseParser):
             fn = node.child_by_field_name("name")
         if not fn:
             return None
+        if fn.type == "generic_function":
+            inner = fn.child_by_field_name("function")
+            if inner is None:
+                return None
+            fn = inner
         if fn.type == "identifier":
             return fn
         if fn.type == "member_expression":

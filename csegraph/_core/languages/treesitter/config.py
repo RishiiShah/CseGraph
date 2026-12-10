@@ -27,6 +27,11 @@ class LanguageConfig:
     impl_body_field: str = "body"
 
     method_receiver_field: str = ""
+    # A file may define the same name twice and may use a type before defining it. Rust does
+    # both: `impl From<A> for X` and `impl From<B> for X` each define `X.from`, and an impl
+    # block can precede its struct. Repeated ids get their start line, and symbols with a
+    # parent are listed after the symbols that have none, so a parent row exists first.
+    repeatable_definitions: bool = False
 
     export_type: str = ""
 

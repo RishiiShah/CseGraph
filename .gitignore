@@ -79,3 +79,5 @@ docs/superpowers/
 
 # Local maintainer scripts (not shipped; keep reusable tools under tools/)
 scripts/
+
+tools/benchmarks/rust_ground_truth/target/

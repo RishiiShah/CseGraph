@@ -346,16 +346,22 @@ def _resolve_graph_node(
         if row is not None:
             return str(row["id"])
 
-    matches = index.conn.execute(
-        """
-        SELECT s.id, f.path, s.start_line FROM symbols AS s
-        JOIN files AS f ON f.id = s.file_id
-        WHERE s.name = ? COLLATE NOCASE
-        ORDER BY length(s.name), s.start_line, s.id
-        LIMIT 6
-        """,
-        (candidate,),
-    ).fetchall()
+    # An exact-case name wins. Rust and Go name a function `batch` and a type `Batch`, and
+    # those are different names. Only when nothing matches exactly is the case ignored.
+    matches = []
+    for collation in ("", " COLLATE NOCASE"):
+        matches = index.conn.execute(
+            f"""
+            SELECT s.id, f.path, s.start_line FROM symbols AS s
+            JOIN files AS f ON f.id = s.file_id
+            WHERE s.name = ?{collation}
+            ORDER BY length(s.name), s.start_line, s.id
+            LIMIT 6
+            """,
+            (candidate,),
+        ).fetchall()
+        if matches:
+            break
     # Methods are stored as ``Class.method``; symbol_lookup also maps the bare name. A function
     # and a method can share a bare name, so look there even when an exact match was found.
     known = {str(row["id"]) for row in matches}

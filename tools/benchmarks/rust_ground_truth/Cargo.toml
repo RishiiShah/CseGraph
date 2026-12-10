@@ -1,0 +1,13 @@
+[package]
+name = "rust_ground_truth"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Benchmark ground truth for Rust repositories, from the syn parser. Never indexes CseGraph."
+
+[dependencies]
+proc-macro2 = { version = "1", features = ["span-locations"] }
+serde_json = "1"
+syn = { version = "2", features = ["full", "visit", "parsing", "printing"] }
+
+[workspace]
