@@ -21,8 +21,11 @@ public class JdkMembers {
   public static void main(String[] args) throws Exception {
     FileSystem jrt = FileSystems.getFileSystem(URI.create("jrt:/"));
     TreeSet<String> names = new TreeSet<>();
+    // Optional arguments restrict the modules read; with none, every `java.*` module is read.
+    java.util.Set<String> only = new java.util.HashSet<>(java.util.Arrays.asList(args));
     for (Module module : ModuleLayer.boot().modules()) {
       if (!module.getName().startsWith("java.")) continue;
+      if (!only.isEmpty() && !only.contains(module.getName())) continue;
       Path root = jrt.getPath("/modules", module.getName());
       try (Stream<Path> walk = Files.walk(root)) {
         for (Path file : (Iterable<Path>) walk::iterator) {

@@ -15,8 +15,11 @@ All notable changes to CseGraph are recorded here.
   (parameter, local, field, `new Foo()`, cast): `names.add(x)` on a `List` is not linked to a
   repository `add`, and `Math.max` is not linked to a repository `max`. Against javac's
   type-resolved truth on six repositories (1,800 targets) micro precision rose from 0.537 to
-  0.967 and recall moved from 0.877 to 0.864; for names that something else shares, precision
-  rose from 0.352 to 0.930. See `docs/benchmarks.md`.
+  0.966 and recall stayed at 0.875 (0.877 before); for names that something else shares,
+  precision rose from 0.352 to 0.928. See `docs/benchmarks.md`.
+- The wheel size limit in `ci.yml` and `release.yml` rises from 175 KB to 216 KB. The standard
+  library name tables that stop a repository method from collecting library callers
+  (`csegraph/_core/languages/*_std_members.py`) are about 35 KB compressed.
 - `tools/benchmarks/java_ground_truth/JavaTruth.java` (javac) provides both the name-based and
   the type-resolved Java truth, and `tools/generate_java_std_names.py` reads the JDK's instance
   method names by reflection.
