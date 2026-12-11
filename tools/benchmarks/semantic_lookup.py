@@ -86,7 +86,19 @@ def java_targets(repo: Path, work: Path) -> tuple[list[Target], dict[str, Any]]:
     """Targets from javac: callers are files whose calls javac resolves to the method."""
     from tools.benchmarks.competitor_lookup import java_truth_data
 
-    data = java_truth_data(repo)
+    return _targets_from_truth(java_truth_data(repo), "resolution_errors")
+
+
+def go_targets(repo: Path, work: Path) -> tuple[list[Target], dict[str, Any]]:
+    """Targets from go/types: callers are files whose calls go/types resolves to the function."""
+    from tools.benchmarks.competitor_lookup import go_truth_data
+
+    return _targets_from_truth(go_truth_data(repo), "packages_with_errors")
+
+
+def _targets_from_truth(
+    data: dict[str, Any], error_key: str
+) -> tuple[list[Target], dict[str, Any]]:
     callers_of: dict[tuple[str, int, str], set[str]] = {}
     for def_path, def_line, name, caller, _count in data["resolved"]:
         callers_of.setdefault((def_path, def_line, name), set()).add(caller)
@@ -112,7 +124,7 @@ def java_targets(repo: Path, work: Path) -> tuple[list[Target], dict[str, Any]]:
             1 for items in data["defs"].values() for item in items if item[2] == "function"
         ),
         "unique_targets": len(targets),
-        "resolution_errors": data["resolution_errors"],
+        "resolution_errors": data[error_key],
         "invocations": data["invocations"],
         "invocations_resolved": data["invocations_resolved"],
         "invocations_in_repo": data["invocations_in_repo"],
@@ -120,7 +132,7 @@ def java_targets(repo: Path, work: Path) -> tuple[list[Target], dict[str, Any]]:
     return targets, {**counts, "analysed": set(data["analysed"])}
 
 
-ADAPTERS = {"rust": rust_targets, "java": java_targets}
+ADAPTERS = {"rust": rust_targets, "java": java_targets, "go": go_targets}
 
 
 def sample(targets: list[Target], per_repo: int) -> list[Target]:

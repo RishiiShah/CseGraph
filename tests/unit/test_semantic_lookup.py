@@ -163,3 +163,34 @@ def test_rust_name_truth_from_syn(tmp_path: Path) -> None:
     assert by_name["grow"].callers == ("a.rs",)
     assert by_name["grow"].start_line == 3, "the attribute line starts the definition"
     assert "recursive" not in by_name, "a call to the enclosing function's own name is ignored"
+
+
+@pytest.mark.skipif(shutil.which("go") is None, reason="go is not installed")
+def test_go_truth_separates_a_std_method_from_a_repo_method(tmp_path: Path) -> None:
+    from tools.benchmarks.competitor_lookup import go_truth_data
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "go.mod").write_text("module example.com/fix\n\ngo 1.21\n", encoding="utf-8")
+    (repo / "a.go").write_text(
+        "package fix\n\n"
+        'import "bytes"\n\n'
+        "type Pool struct{}\n\n"
+        "func (p *Pool) Write(b []byte) {}\n"
+        "func (p *Pool) Grow() { p.Grow() }\n"
+        "func Run(p *Pool) {\n"
+        "\tvar buf bytes.Buffer\n"
+        "\tbuf.Write(nil)\n"
+        "\tp.Write(nil)\n"
+        "\tp.Grow()\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    subprocess.run(["git", "add", "."], cwd=repo, check=True)
+    data = go_truth_data(repo)
+    resolved = {(name, caller): count for _, _, name, caller, count in data["resolved"]}
+    assert resolved[("Write", "a.go")] == 1, "buf.Write is bytes.Buffer.Write"
+    assert resolved[("Grow", "a.go")] == 1, "the recursive call is not counted"
+    assert data["calls"]["Write"] == ["a.go"], "the name-based truth cannot tell them apart"
+    assert data["analysed"] == ["a.go"]
