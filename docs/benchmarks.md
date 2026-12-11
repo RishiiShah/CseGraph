@@ -449,17 +449,17 @@ name is declared once, and every file that invokes that name. Constructors are n
 
 | Repository (files) | Lookups | Definition found | Caller recall | Caller precision | Duplicate names reported | Index |
 |---|---:|---:|---:|---:|---:|---|
-| gson (268) | 150 | 0.993 | 0.887 | 1.000 | 74/75 | 2.4 s, 182 MB, 80 MB |
-| jsoup (215) | 150 | 0.987 | 0.962 | 1.000 | 75/75 | 2.4 s, 188 MB, 65 MB |
-| commons-lang (664) | 150 | 0.993 | 0.965 | 1.000 | 74/75 | 8.9 s, 374 MB, 321 MB |
-| picocli (410) | 150 | 0.980 | 0.949 | 1.000 | 73/75 | 10.5 s, 251 MB, 172 MB |
-| junit4 (471) | 150 | 0.960 | 0.921 | 0.998 | 73/75 | 3.1 s, 114 MB, 35 MB |
-| guava (3,234) | 92 | 0.967 | 0.946 | 1.000 | 75/75 | 50.9 s, 762 MB, 872 MB |
-| **All** | **842** | **0.981** | **0.938** | **1.000** | **444/450** | |
+| gson (268) | 150 | 0.993 | 0.887 | 1.000 | 74/75 | 2.0 s, 180 MB, 80 MB |
+| jsoup (215) | 150 | 0.987 | 0.964 | 1.000 | 75/75 | 2.4 s, 187 MB, 65 MB |
+| commons-lang (664) | 150 | 0.993 | 0.971 | 1.000 | 74/75 | 8.4 s, 373 MB, 321 MB |
+| picocli (410) | 150 | 0.980 | 0.951 | 1.000 | 73/75 | 5.9 s, 282 MB, 172 MB |
+| junit4 (471) | 150 | 0.960 | 0.921 | 0.998 | 73/75 | 1.2 s, 114 MB, 35 MB |
+| guava (3,234) | 92 | 0.967 | 0.946 | 1.000 | 75/75 | 34.0 s, 863 MB, 872 MB |
+| **All** | **842** | **0.981** | **0.940** | **1.000** | **444/450** | |
 
 A second index of identical files gave identical answers to all 750 repeat lookups (guava was
 over the 1,200-file determinism limit and was not repeated). Query latency was 0.07 s (p50) and
-0.18 s (p95). Guava's index database is 872 MB for 3,234 files, the largest in this report.
+0.11 s (p95). Guava's index database is 872 MB for 3,234 files, the largest in this report.
 
 ### Type-resolved lookup
 
@@ -475,21 +475,21 @@ the receiver's declared type.
 | Repository | Methods | Exposed | Calls javac resolved | Precision before → after | Recall before → after | Targets with a false link |
 |---|---:|---:|---:|---:|---:|---:|
 | gson | 3,296 | 36 | 59% | 0.486 → 0.891 | 0.833 → 0.839 | 30 → 4 |
-| jsoup | 4,744 | 36 | 79% | 0.665 → 0.979 | 0.921 → 0.906 | 23 → 3 |
-| commons-lang | 11,644 | 68 | 66% | 0.374 → 0.966 | 0.972 → 0.966 | 64 → 5 |
-| picocli | 6,555 | 51 | 75% | 0.607 → 0.996 | 0.777 → 0.741 | 23 → 1 |
+| jsoup | 4,744 | 36 | 79% | 0.665 → 0.975 | 0.921 → 0.918 | 23 → 4 |
+| commons-lang | 11,644 | 68 | 66% | 0.374 → 0.959 | 0.972 → 0.966 | 64 → 6 |
+| picocli | 6,555 | 51 | 75% | 0.607 → 0.996 | 0.777 → 0.766 | 23 → 1 |
 | junit4 | 4,001 | 26 | 90% | 0.512 → 0.981 | 0.975 → 0.987 | 19 → 1 |
 | guava | 55,742 | 92 | 37% | 0.750 → 1.000 | 1.000 → 1.000 | 3 → 0 |
-| **All (1,800 targets)** | | **309** | | **0.537 → 0.967** | **0.877 → 0.864** | **162 → 14** |
+| **All (1,800 targets)** | | **309** | | **0.537 → 0.966** | **0.877 → 0.875** | **162 → 16** |
 
 | Group | Targets | Precision before → after | Recall before → after | Targets with a false link |
 |---|---:|---:|---:|---:|
 | Names with no collision | 1,491 | 1.000 → 1.000 | 0.948 → 0.975 | 0% → 0% |
-| Names with a collision | 309 | 0.352 → 0.930 | 0.809 → 0.757 | 55.3% → 4.8% |
+| Names with a collision | 309 | 0.352 → 0.928 | 0.809 → 0.778 | 55.3% → 5.4% |
 
 Rates are over targets whose definition was found. For names that something else shares, name
 matching alone was wrong for 55% of targets and now is for 5%. Recall on those names fell
-0.809 → 0.757. Of the 154 caller files CseGraph misses, 61 (40%) involve a name the JDK also
+0.809 → 0.778. Of the 142 caller files CseGraph misses, 49 (35%) involve a name the JDK also
 defines; most of the rest call through a receiver whose type the source does not state, such
 as `a.b().c()`.
 
@@ -507,8 +507,11 @@ What the resolver does, each rule backed by a false link measured above:
   of that name.
 - Overloads are separate symbols and are not told apart without argument types, so a call to
   an overloaded name stays unlinked.
-- The 10,478 JDK names come from reflection over every `java.*` module
-  (`tools/generate_java_std_names.py`).
+- The 4,008 JDK names are the public and protected instance methods of `java.base`, by
+  reflection (`tools/generate_java_std_names.py`). The first version read every `java.*` module
+  (10,478 names, 5,698 of them from `java.desktop`); on five of the repositories the narrower
+  list gave the same precision (0.965 against 0.967) and higher recall (picocli 0.741 → 0.766,
+  jsoup 0.906 → 0.918), and it keeps the wheel under its size limit.
 
 ### Limits of this measurement
 
@@ -517,9 +520,8 @@ What the resolver does, each rule backed by a false link measured above:
   call javac could not resolve is reported as unverifiable and counts for neither side (174
   caller files across the six repositories). Guava's 37% makes its sample the weakest: most of
   its measurable targets have no resolved callers.
-- **The JDK name list is broad.** It includes `java.desktop` (Swing, AWT), so a name such as
-  `compute` is treated as possibly belonging to the JDK. A narrower list would trade precision
-  for recall; it has not been measured.
+- **The JDK name list stops at `java.base`.** A repository method named like a method in
+  `java.xml`, `java.sql`, or `java.logging` can be linked to a call that is really the JDK's.
 - **Not handled**: imports (a method reached only through a static import is linked by name),
   inheritance from a repository superclass beyond a unique-name guess, generics and lambdas'
   parameter types, `var` initialized by a method call, method references, and Kotlin, Scala or
