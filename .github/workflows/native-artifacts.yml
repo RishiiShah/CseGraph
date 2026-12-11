@@ -77,7 +77,7 @@ jobs:
           node npm/pack.mjs "$CSEGRAPH_TEST_BINARY" "$GITHUB_WORKSPACE/native-dist"
         env:
           CSEGRAPH_TEST_BINARY: ${{ github.workspace }}/rust/target/${{ matrix.target }}/release/csegraph-native${{ matrix.extension }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: native-${{ matrix.platform }}
           path: native-dist/*.tgz
@@ -101,7 +101,7 @@ jobs:
           path: downloaded
       - name: Verify packages and create checksums
         run: node npm/assemble.mjs downloaded assembled
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: csegraph-native-npm
           path: assembled/
