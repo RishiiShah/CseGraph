@@ -236,14 +236,26 @@ def make_typescript_config() -> LanguageConfig:
                 "type_alias_declaration",
             }
         ),
-        function_types=frozenset({"function_declaration", "method_definition"}),
+        function_types=frozenset(
+            {"function_declaration", "generator_function_declaration", "method_definition"}
+        ),
         call_types=frozenset({"call_expression", "new_expression"}),
         function_boundary_types=frozenset(
-            {"function_declaration", "arrow_function", "method_definition"}
+            {
+                "function_declaration",
+                "generator_function_declaration",
+                "arrow_function",
+                "method_definition",
+            }
         ),
         export_type="export_statement",
         lambda_decl_types=frozenset({"lexical_declaration", "variable_declaration"}),
         lambda_value_type="arrow_function",
+        assigned_function_statement="expression_statement",
+        function_value_types=frozenset(
+            {"function_expression", "generator_function", "arrow_function", "function"}
+        ),
+        nested_functions=True,
         heritage_type="class_heritage",
         heritage_clause_types=frozenset({"extends_clause", "implements_clause"}),
         extra_excluded_dirs=frozenset({"node_modules"}),

@@ -32,6 +32,13 @@ class LanguageConfig:
 
     lambda_decl_types: FrozenSet[str] = frozenset()
     lambda_value_type: str = ""
+    # Statements such as ``obj.name = function () {}`` that define a function by assignment,
+    # and the node types that count as a function value on the right-hand side.
+    assigned_function_statement: str = ""
+    function_value_types: FrozenSet[str] = frozenset()
+    # Index named functions declared inside other functions (`function helper() {}` and
+    # `const helper = () => {}`) as symbols of their own.
+    nested_functions: bool = False
 
     heritage_type: str = ""
     heritage_clause_types: FrozenSet[str] = frozenset()

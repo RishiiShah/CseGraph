@@ -309,3 +309,23 @@ def test_score_still_rejects_a_line_outside_the_definition(tmp_path: Path) -> No
         assert result["definition_ok"] is False, line
     wrong_path = score(_decorated_target(), Answer("other.py", 10, {"u.py"}), encoding)
     assert wrong_path["definition_ok"] is False
+
+
+@pytest.mark.skipif(_typescript_path() is None, reason="node with typescript is not installed")
+def test_javascript_ground_truth_skips_every_declaration_file(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "real.js").write_text(
+        "function realFunctionName() { return 1; }\nfunction caller() { return realFunctionName(); }\n",
+        encoding="utf-8",
+    )
+    for name in ("types.d.ts", "types.d.cts", "types.d.mts"):
+        (repo / name).write_text(
+            f"declare function declaredOnly_{name[:-3].replace('.', '_')}(): void;\n",
+            encoding="utf-8",
+        )
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    subprocess.run(["git", "add", "-A"], cwd=repo, check=True)
+    truth = ground_truth(repo, per_repo=10, language="js")
+    assert truth.files == 1
+    assert [target.name for target in truth.targets] == ["realFunctionName"]

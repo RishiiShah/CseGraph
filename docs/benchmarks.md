@@ -20,7 +20,7 @@ methods; native refuses, by design, any name with more than one definition.
 Measured 2026-12-03 on an Apple M4 (10 cores, 16 GB, macOS 27) with two scripts,
 `tools/benchmarks/competitor_lookup.py` and `tools/benchmarks/competitor_ops.py`.
 One run per tool, so small differences are not significant. Totals: 6,794 caller
-lookups, 2,607 ambiguity probes, 5,444 repeat answers for the determinism check, and
+lookups, 2,559 ambiguity probes, 5,444 repeat answers for the determinism check, and
 466 incremental update cycles, plus a hostile-input repository.
 
 | Tool | Version |
@@ -43,7 +43,8 @@ definition and every file that calls that name. It also samples names defined tw
 times. Each tool gets its own fresh copy of each repository, an isolated `HOME`, and
 telemetry off, and is asked by bare name through its own CLI. A definition counts as found
 when the path matches and the reported line is the `def` line or the first decorator line,
-within two lines. Index commands stop after 60 minutes. The CseGraph lookup rerun and the
+within two lines. TypeScript declaration files (`.d.ts`, `.d.cts`, `.d.mts`) are not counted.
+Index commands stop after 60 minutes. The CseGraph lookup rerun and the
 update and robustness runs also had a 9 GB memory cap; the first lookup run of the other three
 tools did not, and none of them passed 5.4 GB.
 
@@ -51,14 +52,15 @@ tools did not, and none of them passed 5.4 GB.
 
 | Tool | Lookups | Definition found | Caller recall | Caller precision | F1 |
 |---|---:|---:|---:|---:|---:|
-| codegraph | 1,811 | 0.97 | **0.90** | 0.995 | **0.90** |
-| CseGraph | 1,811 | 0.91 | 0.88 | **1.000** | 0.88 |
-| CodeGraphContext | 1,361 | **0.99** | 0.83 | 0.985 | 0.84 |
-| Graphify | 1,811 | 0.93 | 0.69 | 0.968 | 0.70 |
+| CseGraph | 1,811 | 0.93 | **0.90** | **1.000** | **0.91** |
+| codegraph | 1,811 | 0.97 | **0.90** | 0.996 | 0.90 |
+| CodeGraphContext | 1,361 | **1.00** | 0.83 | 0.985 | 0.85 |
+| Graphify | 1,811 | 0.94 | 0.69 | 0.965 | 0.70 |
 
-By language, recall: Python (1,382 lookups) CseGraph 0.95, codegraph 0.93, CodeGraphContext
-0.88, Graphify 0.70. JavaScript and TypeScript (429 lookups): codegraph 0.80, CodeGraphContext
-0.72, Graphify 0.66, CseGraph 0.63. CodeGraphContext ran 932 of the Python lookups because it
+CseGraph and codegraph are tied overall; one run on name-matched truth cannot separate 0.90
+from 0.90. By language, recall: Python (1,382 lookups) CseGraph 0.95, codegraph 0.93,
+CodeGraphContext 0.88, Graphify 0.70. JavaScript and TypeScript (429 lookups): codegraph 0.80,
+CseGraph 0.75, CodeGraphContext 0.73, Graphify 0.66. CodeGraphContext ran 932 of the Python lookups because it
 was skipped on django and transformers and did not finish pandas (see Index).
 
 Caller recall by repository:
@@ -67,41 +69,42 @@ Caller recall by repository:
 |---|---:|---:|---:|---:|
 | requests (37) | 0.97 | 0.98 | 0.98 | 0.91 |
 | click (76) | 0.93 | 0.96 | 0.82 | 0.59 |
-| flask (83) | 0.99 | 0.96 | 0.83 | 0.60 |
+| flask (83) | 0.99 | 0.96 | 0.83 | 0.59 |
 | pytest (270) | 0.89 | 0.90 | 0.90 | 0.70 |
 | celery (416) | 0.96 | 0.84 | 0.77 | 0.63 |
-| fastapi (1,129) | 0.99 | 0.97 | 0.94 | 0.86 |
+| fastapi (1,129) | 0.99 | 0.96 | 0.94 | 0.86 |
 | scikit-learn (1,015) | 0.96 | 0.93 | 0.92 | 0.58 |
 | pandas (1,510) | 0.95 | 0.92 | timed out | 0.69 |
 | django (2,926) | 0.95 | 0.92 | not run | 0.69 |
 | transformers (4,641) | 0.94 | 0.96 | not run | 0.78 |
-| express (142, JS) | 0.16 | 0.28 | 0.40 | 0.33 |
-| axios (288, JS) | 0.63 | 0.74 | 0.68 | 0.53 |
-| got (181, TS) | 0.71 | 0.96 | 0.81 | 0.81 |
-| ky (98, TS) | 0.78 | 0.94 | 0.81 | 0.83 |
+| express (142, JS) | 0.87 | 0.28 | 0.40 | 0.33 |
+| axios (287, JS) | 0.70 | 0.73 | 0.72 | 0.53 |
+| got (181, TS) | 0.73 | 0.96 | 0.81 | 0.81 |
+| ky (98, TS) | 0.82 | 0.94 | 0.81 | 0.83 |
 
 micrograd (3 targets) and nanoGPT (8) are in the pooled totals but too small to compare.
 
-Where CseGraph misses callers: the first measurement, against the ast truth on the Python
-repositories, was 782 missed of 4,031 expected caller files. 244 (31%) were files whose only
-calls are at module level, such as `if __name__ == "__main__":` blocks and example scripts
-(155 of sklearn's 231 misses, 43 of transformers' 52, all 10 of nanoGPT's). CseGraph then
-attributed those calls to the file (see "Changes after the benchmark"). The remaining
-misses are mostly method calls whose name is also a Python built-in method name (`copy`,
-`index`, `update`); CseGraph does not infer those, which is why its precision is 1.000. On
-JavaScript, express and axios define most functions as `res.send = function send() {}` or
-nested arrow functions, which CseGraph does not index as symbols.
+Where CseGraph missed callers, in the first measurement against the ast truth on the Python
+repositories: 782 of 4,031 expected caller files. 244 (31%) were files whose only calls are at
+module level, such as `if __name__ == "__main__":` blocks and example scripts (155 of
+sklearn's 231 misses, 43 of transformers' 52, all 10 of nanoGPT's). CseGraph now attributes
+those calls to the file (see "Changes after the benchmark"). The remaining misses are mostly
+method calls whose name is also a Python built-in method name (`copy`, `index`, `update`),
+which CseGraph does not infer, and it is why precision is 1.000. On JavaScript and
+TypeScript the main remaining gap is local helper functions declared inside other functions
+(`const onFinished = () => {}` inside a function), which are not symbols: 59 of the 66
+definitions CseGraph still misses in the four repositories are of that kind.
 
 ### Duplicate names
 
-For 708 names defined two or more times (483 for CodeGraphContext), did the tool say so?
+For 696 names defined two or more times (471 for CodeGraphContext), did the tool say so?
 
 | Tool | Reported ambiguity | Picked one silently | No answer |
 |---|---:|---:|---:|
-| CodeGraphContext | 0.97 | 0.01 | 0.01 |
+| CodeGraphContext | 1.00 | 0.00 | 0.00 |
 | codegraph | 0.92 | 0.08 | 0.00 |
 | Graphify | 0.90 | 0.09 | 0.02 |
-| CseGraph | 0.83 | 0.10 | 0.07 |
+| CseGraph | 0.85 | 0.09 | 0.05 |
 
 A silent pick can also be a tool that does not index nested functions seeing one definition,
 so this slightly overstates silent picks for every tool.
@@ -127,17 +130,17 @@ Cold index time, peak memory while indexing, and index size on disk.
 
 | Repository (files) | CseGraph | codegraph | Graphify | CodeGraphContext |
 |---|---|---|---|---|
-| requests (37) | 0.4 s, 58 MB, 9 MB | 1.0 s, 230 MB, 3 MB | 1.1 s, 72 MB, 3 MB | 45 s, 774 MB, 108 MB |
-| flask (83) | 0.5 s, 62 MB, 11 MB | 1.3 s, 275 MB, 6 MB | 2.4 s, 73 MB, 4 MB | 81 s, 985 MB, 2 MB |
+| requests (37) | 0.5 s, 59 MB, 9 MB | 1.0 s, 230 MB, 3 MB | 1.1 s, 72 MB, 3 MB | 45 s, 774 MB, 108 MB |
+| flask (83) | 0.5 s, 63 MB, 11 MB | 1.3 s, 275 MB, 6 MB | 2.4 s, 73 MB, 4 MB | 81 s, 985 MB, 2 MB |
 | pytest (270) | 2.5 s, 200 MB, 76 MB | 2.5 s, 584 MB, 27 MB | 4.3 s, 189 MB, 24 MB | 266 s, 1.9 GB, 22 MB |
-| fastapi (1,129) | 2.6 s, 186 MB, 63 MB | 3.2 s, 597 MB, 27 MB | 7.9 s, 291 MB, 54 MB | 498 s, 2.9 GB, 1 MB |
-| scikit-learn (1,015) | 14.7 s, 886 MB, 721 MB | 6.4 s, 1.7 GB, 102 MB | 10.8 s, 414 MB, 71 MB | 1,208 s, 5.4 GB, 182 MB |
-| pandas (1,510) | 27.0 s, 891 MB, 892 MB | 16.4 s, 2.0 GB, 175 MB | 20.9 s, 541 MB, 138 MB | over 60 min (stopped) |
-| django (2,926) | 24.5 s, 902 MB, 892 MB | 11.4 s, 2.3 GB, 173 MB | 23.1 s, 648 MB, 146 MB | not run |
-| transformers (4,641) | 75.6 s, 1.9 GB, 1.8 GB | 33.4 s, 4.1 GB, 447 MB | 62.8 s, 1.9 GB, 414 MB | not run |
+| fastapi (1,129) | 2.6 s, 187 MB, 63 MB | 3.2 s, 597 MB, 27 MB | 7.9 s, 291 MB, 54 MB | 498 s, 2.9 GB, 1 MB |
+| scikit-learn (1,015) | 15.1 s, 885 MB, 721 MB | 6.4 s, 1.7 GB, 102 MB | 10.8 s, 414 MB, 71 MB | 1,208 s, 5.4 GB, 182 MB |
+| pandas (1,510) | 27.5 s, 891 MB, 892 MB | 16.4 s, 2.0 GB, 175 MB | 20.9 s, 541 MB, 138 MB | over 60 min (stopped) |
+| django (2,926) | 24.6 s, 899 MB, 891 MB | 11.4 s, 2.3 GB, 173 MB | 23.1 s, 648 MB, 146 MB | not run |
+| transformers (4,641) | 74.9 s, 1.8 GB, 1.8 GB | 33.4 s, 4.1 GB, 447 MB | 62.8 s, 1.9 GB, 414 MB | not run |
 
 CseGraph is fastest up to a few hundred files and ties codegraph at pytest (270). Above 400
-files codegraph is faster on celery and on the four largest repositories (2.2 to 2.3 times
+files codegraph is faster on celery and on the four largest repositories (2.2 to 2.4 times
 faster on scikit-learn, django, and transformers); CseGraph wins fastapi. CseGraph uses 40 to
 52% of codegraph's memory, and Graphify uses less memory than either on the middle sizes.
 CseGraph's index is the largest on disk: 2 to 7 times codegraph's and 4 to 10 times
@@ -153,11 +156,11 @@ then queries for the new function. 25 iterations per tool and repository, 4 for 
 
 | Repository | CseGraph | codegraph | Graphify | CodeGraphContext |
 |---|---|---|---|---|
-| requests | 0.62 s | 0.41 s | 0.57 s | 66 s |
-| click | 0.86 s | 0.48 s | 0.89 s | 127 s |
-| flask | 0.64 s | 0.45 s | 0.79 s | 113 s |
-| fastapi (1,129) | 0.70 s | 1.02 s | 5.3 s | not run |
-| express (JS) | 0.35 s | 0.47 s | 0.43 s | 74 s |
+| requests | 0.60 s | 0.41 s | 0.57 s | 66 s |
+| click | 0.84 s | 0.48 s | 0.89 s | 127 s |
+| flask | 0.61 s | 0.45 s | 0.79 s | 113 s |
+| fastapi (1,129) | 0.68 s | 1.02 s | 5.3 s | not run |
+| express (JS) | 0.43 s | 0.47 s | 0.43 s | 74 s |
 | got (TS) | 0.47 s | 0.72 s | 0.62 s | not run |
 
 Median seconds. All four tools found the new definition and the same-file caller in every
@@ -216,6 +219,17 @@ Two more changes were made from these results and the whole CseGraph column was 
 - Unique-name inference now stays within a language. The first version of the change above
   linked three JavaScript files in django that call a JavaScript `get_format` to the Python
   function of the same name, which lowered precision to 0.997.
+
+- JavaScript functions defined by assignment are now symbols: `req.send = function () {}`,
+  `exports.compile = function () {}`, `View.prototype.lookup = function () {}`, and
+  `const f = function () {}`. Express went from 0.16 to 0.87 caller recall and from 0.18 to 0.92
+  definitions found; JavaScript and TypeScript recall went from 0.63 to 0.75 and definitions
+  from 0.75 to 0.86. Python is unchanged, and the incremental update, robustness, and
+  determinism results are unchanged. Local helper functions inside other functions, and
+  functions assigned inside a top-level `if` block, are still not symbols.
+- The first ground truth counted function signatures in TypeScript declaration files
+  (`.d.cts` in axios) as definitions, which no tool can be expected to find. They are now
+  skipped, and every tool's axios row was measured again; the other rows are unchanged.
 
 ### Limits
 

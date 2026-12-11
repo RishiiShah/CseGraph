@@ -53,7 +53,9 @@ INDEX_TIMEOUT = 3600
 QUERY_TIMEOUT = 180
 JS_TRUTH_SCRIPT = Path(__file__).with_name("js_ground_truth.cjs")
 JS_SUFFIXES = (".js", ".mjs", ".cjs", ".jsx", ".ts", ".mts", ".cts", ".tsx")
-_JS_SKIP = re.compile(r"(^|/)(node_modules|dist|build|vendor|coverage)/|\.d\.ts$|\.min\.js$")
+_JS_SKIP = re.compile(
+    r"(^|/)(node_modules|dist|build|vendor|coverage)/|\.d\.(ts|cts|mts)$|\.min\.js$"
+)
 # Names shared with built-in types or generic verbs: a call such as `x.get()` is usually
 # not a call to the repository's single `get`, so these never become targets.
 _COMMON_NAMES = (

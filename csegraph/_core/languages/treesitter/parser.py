@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
-from typing import Dict, FrozenSet, List, Optional, Set
+from typing import Callable, Dict, FrozenSet, List, Optional, Set
 
 from tree_sitter import Node, Parser
 
@@ -575,6 +575,14 @@ class TreeSitterParser(BaseParser):
                         class_name,
                         class_map,
                     )
+            elif self._assigned_function(child) is not None:
+                self._extract_assigned_function(
+                    child,
+                    rel_path,
+                    lines,
+                    symbols,
+                    file_is_test,
+                )
             elif child.type in cfg.lambda_decl_types:
                 self._extract_arrow_functions(
                     child,
@@ -583,6 +591,10 @@ class TreeSitterParser(BaseParser):
                     symbols,
                     file_is_test,
                 )
+                if cfg.nested_functions:
+                    self._walk_non_function_declarators(
+                        child, rel_path, lines, symbols, file_is_test
+                    )
             elif child.type in cfg.impl_types:
                 self._extract_impl_block(
                     child,
@@ -603,9 +615,13 @@ class TreeSitterParser(BaseParser):
                     class_name,
                     class_map,
                 )
+            elif cfg.nested_functions:
+                self._walk_nested_functions(child, rel_path, lines, symbols, file_is_test)
 
         if top_level:
             self._fixup_methods(symbols, class_map)
+            if cfg.nested_functions:
+                self._separate_duplicate_ids(symbols)
 
     def _extract_class(
         self,
@@ -702,6 +718,7 @@ class TreeSitterParser(BaseParser):
         cfg = self._config
         name = _name_of(node, cfg.class_name_field)
         if not name:
+            self._extract_nested_functions(node, rel_path, lines, symbols, file_is_test)
             return
         effective_node = node
         if (
@@ -772,6 +789,7 @@ class TreeSitterParser(BaseParser):
                 is_test=is_test,
             )
         )
+        self._extract_nested_functions(node, rel_path, lines, symbols, file_is_test)
 
     def _extract_arrow_functions(
         self,
@@ -789,12 +807,17 @@ class TreeSitterParser(BaseParser):
             if not name:
                 continue
             value = child.child_by_field_name("value")
-            if not value or value.type != cfg.lambda_value_type:
+            if not value or not (
+                value.type == cfg.lambda_value_type or value.type in cfg.function_value_types
+            ):
                 continue
             start_line = child.start_point[0] + 1
             end_line = child.end_point[0] + 1
             source = _symbol_source(child, lines)
-            call_refs = self._extract_call_references(value, lines)
+            call_refs = self._extract_call_references(value, lines, include_nested=True)
+            self._walk_call_references(
+                value.child_by_field_name("parameters"), lines, call_refs, True
+            )
             calls = sorted({ref.name for ref in call_refs})
             is_test = file_is_test and any(name.startswith(p) for p in cfg.test_name_prefixes)
             test_refs = [
@@ -827,6 +850,123 @@ class TreeSitterParser(BaseParser):
                     is_test=is_test,
                 )
             )
+            self._extract_nested_functions(value, rel_path, lines, symbols, file_is_test)
+
+    def _extract_assigned_function(
+        self,
+        statement: Node,
+        rel_path: str,
+        lines: List[str],
+        symbols: List[ParsedSymbol],
+        file_is_test: bool,
+    ) -> None:
+        """Index ``obj.name = function () {}``, ``exports.x = ...``, ``X.prototype.m = ...``."""
+        assigned = self._assigned_function(statement)
+        if assigned is None:
+            return
+        left, value = assigned
+        name = re.sub(r"\s+", "", _node_text(left))
+        if not name or len(name) > 200:
+            return
+        source = _symbol_source(statement, lines)
+        call_refs = self._extract_call_references(value, lines, include_nested=True)
+        self._walk_call_references(value.child_by_field_name("parameters"), lines, call_refs, True)
+        cfg = self._config
+        is_test = file_is_test and any(name.startswith(p) for p in cfg.test_name_prefixes)
+        test_refs = [
+            ParsedReference(
+                kind="test",
+                name=ref.name,
+                start_line=ref.start_line,
+                end_line=ref.end_line,
+                source=ref.source,
+                metadata={**ref.metadata, "via": "call"},
+            )
+            for ref in call_refs
+            if is_test
+        ]
+        symbols.append(
+            ParsedSymbol(
+                node_id=symbol_node_id(rel_path, "function", name),
+                kind="function",
+                name=name,
+                file_path=rel_path,
+                start_line=statement.start_point[0] + 1,
+                end_line=statement.end_point[0] + 1,
+                signature=_signature_from_node(statement, lines),
+                docstring="",
+                source=source,
+                source_hash=sha256_text(source),
+                calls=sorted({ref.name for ref in call_refs}),
+                references=call_refs + test_refs,
+                is_test=is_test,
+            )
+        )
+        self._extract_nested_functions(value, rel_path, lines, symbols, file_is_test)
+
+    def _extract_nested_functions(
+        self,
+        owner: Node,
+        rel_path: str,
+        lines: List[str],
+        symbols: List[ParsedSymbol],
+        file_is_test: bool,
+    ) -> None:
+        """Index named functions declared inside ``owner`` at any depth.
+
+        Each nested function becomes a symbol with its own calls. The enclosing function
+        keeps those calls too, so a caller of a helper is still found through its enclosing
+        function. A nested function emits its own nested functions, so the walk stops at it.
+        Classes are not entered.
+        """
+        if not self._config.nested_functions:
+            return
+        self._walk_nested_functions(owner, rel_path, lines, symbols, file_is_test)
+
+    def _walk_nested_functions(
+        self,
+        node: Node,
+        rel_path: str,
+        lines: List[str],
+        symbols: List[ParsedSymbol],
+        file_is_test: bool,
+    ) -> None:
+        cfg = self._config
+        for child in node.children:
+            if child.type in cfg.class_types or child.type == "method_definition":
+                continue
+            if child.type in cfg.function_types:
+                self._extract_function(child, rel_path, lines, symbols, file_is_test)
+            elif child.type in cfg.lambda_decl_types:
+                self._extract_arrow_functions(child, rel_path, lines, symbols, file_is_test)
+                self._walk_non_function_declarators(child, rel_path, lines, symbols, file_is_test)
+            elif self._assigned_function(child) is not None:
+                self._extract_assigned_function(child, rel_path, lines, symbols, file_is_test)
+            else:
+                self._walk_nested_functions(child, rel_path, lines, symbols, file_is_test)
+
+    def _walk_non_function_declarators(
+        self,
+        declaration: Node,
+        rel_path: str,
+        lines: List[str],
+        symbols: List[ParsedSymbol],
+        file_is_test: bool,
+    ) -> None:
+        """Look for nested functions in ``const x = call(() => { function h() {} })``."""
+        for declarator in declaration.children:
+            if declarator.type == "variable_declarator" and not self._function_declarator(
+                declarator
+            ):
+                self._walk_nested_functions(declarator, rel_path, lines, symbols, file_is_test)
+
+    def _separate_duplicate_ids(self, symbols: List[ParsedSymbol]) -> None:
+        """Give a repeated node id its start line, so neither symbol overwrites the other."""
+        seen: set[str] = set()
+        for symbol in symbols:
+            if symbol.node_id in seen:
+                symbol.node_id = f"{symbol.node_id}@{symbol.start_line}"
+            seen.add(symbol.node_id)
 
     def _extract_impl_block(
         self,
@@ -922,8 +1062,36 @@ class TreeSitterParser(BaseParser):
         if cfg.decorator_wrapper_type:
             stop = stop | {cfg.decorator_wrapper_type}
         refs: List[ParsedReference] = []
-        self._walk_call_references(root, lines, refs, False, stop)
+        self._walk_call_references(root, lines, refs, False, stop, self._owned_by_a_symbol)
         return refs
+
+    def _owned_by_a_symbol(self, node: Node) -> bool:
+        """A top-level statement whose function became a symbol, so its calls are the symbol's."""
+        return self._assigned_function(node) is not None or self._function_declarator(node)
+
+    def _function_declarator(self, node: Node) -> bool:
+        if node.type != "variable_declarator" or not _name_of(node):
+            return False
+        value = node.child_by_field_name("value")
+        return value is not None and value.type in self._config.function_value_types
+
+    def _assigned_function(self, statement: Node) -> Optional[tuple[Node, Node]]:
+        """``(left, function)`` for ``a.b = function () {}`` or ``a.b = () => {}``, else None."""
+        cfg = self._config
+        if not cfg.assigned_function_statement or statement.type != cfg.assigned_function_statement:
+            return None
+        assignment = next(
+            (c for c in statement.children if c.type == "assignment_expression"), None
+        )
+        if assignment is None:
+            return None
+        left = assignment.child_by_field_name("left")
+        right = assignment.child_by_field_name("right")
+        if left is None or right is None:
+            return None
+        if left.type != "member_expression" or right.type not in cfg.function_value_types:
+            return None
+        return left, right
 
     def _extract_definition_time_calls(
         self,
@@ -946,6 +1114,7 @@ class TreeSitterParser(BaseParser):
         refs: List[ParsedReference],
         include_nested: bool = False,
         boundaries: Optional[FrozenSet[str]] = None,
+        skip: Optional[Callable[[Node], bool]] = None,
     ) -> None:
         """Collect call references under node.
 
@@ -987,8 +1156,10 @@ class TreeSitterParser(BaseParser):
                         )
         stop = boundaries if boundaries is not None else cfg.function_boundary_types
         for child in node.children:
+            if skip is not None and skip(child):
+                continue
             if include_nested or child.type not in stop:
-                self._walk_call_references(child, lines, refs, include_nested, boundaries)
+                self._walk_call_references(child, lines, refs, include_nested, boundaries, skip)
 
     def _call_name_node(self, node: Node) -> Optional[Node]:
         fn = node.child_by_field_name("function")

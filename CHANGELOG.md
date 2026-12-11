@@ -25,6 +25,21 @@ All notable changes to CseGraph are recorded here.
 
 ### Added
 
+- JavaScript and TypeScript functions declared inside other functions are indexed as
+  symbols: `function helper() {}` and `const helper = () => {}` at any depth, including
+  inside callbacks, class methods, and anonymous `export default` functions, plus generator
+  functions. Each has its own calls, and the enclosing function keeps them too. Two nested
+  functions with the same name in one file stay separate symbols. On the benchmark's four
+  JavaScript and TypeScript repositories definition rate went from 0.86 to 0.98, caller
+  recall from 0.75 to 0.87, and ambiguity reported for duplicate names from 0.44 to 0.85;
+  precision stayed at 1.000 and Python results did not change. Run `csegraph index` once
+  to pick up the new symbols in an existing index.
+- JavaScript and TypeScript functions defined by assignment are indexed as symbols:
+  `obj.name = function () {}`, `exports.name = ...`, `X.prototype.name = ...`, and
+  `const f = function () {}`. Calls inside them, including inside nested functions and
+  parameter defaults, belong to them and not to the file. On the benchmark Express caller
+  recall went from 0.16 to 0.87 and JavaScript and TypeScript recall from 0.63 to 0.75.
+
 - `tools/benchmarks/competitor_ops.py` and a rewritten `competitor_lookup.py` compare
   CseGraph with codegraph, CodeGraphContext, and Graphify on lookup accuracy,
   duplicate names, latency, index cost, incremental updates, robustness, and
