@@ -2,7 +2,16 @@
 
 All notable changes to CseGraph are recorded here.
 
-## Unreleased
+## 2.2.0
+
+### Upgrading from 2.1.1
+
+- Run `csegraph index` once. The index schema is unchanged (`csegraph-sqlite-v13`), but call
+  edges are resolved differently for JavaScript and TypeScript (nested functions) and the lookup
+  rules changed, so an existing index is stale until it is rebuilt.
+- `graph` and `context --target` now prefer an exact-case name. A name that differs from a
+  symbol only by case still resolves when nothing matches exactly.
+- Rust, Java, and Go repositories are indexed. See the entries below.
 
 ### Added
 

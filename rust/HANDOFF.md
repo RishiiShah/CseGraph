@@ -1,6 +1,6 @@
 # Handoff: Rust native port (experimental)
 
-Branch: `master` (2.1.1 released). Read `rust/PORTING.md` first (checklist).
+Branch: `master` (2.2.0 released). Read `rust/PORTING.md` first (checklist).
 
 ## State
 - Python checks green: `python -m pytest -q`, `python -m ruff check .`, `python -m ruff format --check .`, `python -m mypy`.

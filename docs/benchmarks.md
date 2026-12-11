@@ -25,7 +25,7 @@ lookups, 2,559 ambiguity probes, 5,444 repeat answers for the determinism check,
 
 | Tool | Version |
 |---|---|
-| CseGraph | 2.1.1, plus the unreleased changes listed under "Found by this benchmark" and "Changes after the benchmark" |
+| CseGraph | measured as 2.1.1 plus the changes listed under "Found by this benchmark" and "Changes after the benchmark", all released in 2.2.0 |
 | [codegraph](https://github.com/colbymchenry/codegraph) | 1.6.7 |
 | [CodeGraphContext](https://github.com/CodeGraphContext/CodeGraphContext) | 0.6.13 |
 | [Graphify](https://github.com/Graphify-Labs/graphify) | 0.9.125 (code only, no LLM) |
