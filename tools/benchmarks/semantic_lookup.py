@@ -45,6 +45,8 @@ class Target:
     line: int
     callers: frozenset[str]
     name_callers: frozenset[str]
+    #: Files the truth could not judge: they call this name through a call javac left unresolved.
+    unverifiable: frozenset[str] = frozenset()
 
     @property
     def exposed(self) -> bool:
@@ -80,7 +82,45 @@ def rust_targets(repo: Path, work: Path) -> tuple[list[Target], dict[str, Any]]:
     return targets, {**counts, "analysed": analysed}
 
 
-ADAPTERS = {"rust": rust_targets}
+def java_targets(repo: Path, work: Path) -> tuple[list[Target], dict[str, Any]]:
+    """Targets from javac: callers are files whose calls javac resolves to the method."""
+    from tools.benchmarks.competitor_lookup import java_truth_data
+
+    data = java_truth_data(repo)
+    callers_of: dict[tuple[str, int, str], set[str]] = {}
+    for def_path, def_line, name, caller, _count in data["resolved"]:
+        callers_of.setdefault((def_path, def_line, name), set()).add(caller)
+    name_calls = {name: set(paths) for name, paths in data["calls"].items()}
+    targets: list[Target] = []
+    for name, items in sorted(data["defs"].items()):
+        if len(items) != 1 or items[0][2] != "function":
+            continue
+        path, line = items[0][0], items[0][1]
+        callers = frozenset(callers_of.get((path, line, name), set()))
+        targets.append(
+            Target(
+                name,
+                path,
+                line,
+                callers,
+                frozenset(name_calls.get(name, set())),
+                frozenset(set(data["unresolved"].get(name, [])) - callers),
+            )
+        )
+    counts = {
+        "semantic_definitions": sum(
+            1 for items in data["defs"].values() for item in items if item[2] == "function"
+        ),
+        "unique_targets": len(targets),
+        "resolution_errors": data["resolution_errors"],
+        "invocations": data["invocations"],
+        "invocations_resolved": data["invocations_resolved"],
+        "invocations_in_repo": data["invocations_in_repo"],
+    }
+    return targets, {**counts, "analysed": set(data["analysed"])}
+
+
+ADAPTERS = {"rust": rust_targets, "java": java_targets}
 
 
 def sample(targets: list[Target], per_repo: int) -> list[Target]:
@@ -108,7 +148,11 @@ def evaluate(
         answer = tool.query(repo, target.name)
         found = set(answer.callers)
         # A caller in a file the truth never analysed (inactive cfg) cannot be judged.
-        unverifiable = sorted(f for f in found if analysed is not None and f not in analysed)
+        unverifiable = sorted(
+            f
+            for f in found
+            if (analysed is not None and f not in analysed) or f in target.unverifiable
+        )
         found -= set(unverifiable)
         truth = set(target.callers)
         definition_ok = answer.path == target.path and answer.line is not None

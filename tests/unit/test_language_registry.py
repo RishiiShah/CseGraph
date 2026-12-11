@@ -131,9 +131,9 @@ def test_typescript_parser_registered():
     assert tokenizer is not None
 
 
-def test_language_factories_are_python_typescript_and_rust():
+def test_language_factories_are_python_typescript_rust_and_java():
     from csegraph._core.languages.treesitter import languages
 
     names = [factory().name for factory in languages.LANGUAGE_FACTORIES]
 
-    assert names == ["python", "typescript", "rust"]
+    assert names == ["python", "typescript", "rust", "java"]

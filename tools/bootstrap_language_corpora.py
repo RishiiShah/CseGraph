@@ -65,6 +65,44 @@ CORPORA: dict[str, tuple[Corpus, ...]] = {
             "MIT",
         ),
     ),
+    "java": (
+        Corpus(
+            "jv_gson",
+            "https://github.com/google/gson.git",
+            "b222bd63834fe33649c621ecf25b8b1d1f9b0640",
+            "Apache-2.0",
+        ),
+        Corpus(
+            "jv_jsoup",
+            "https://github.com/jhy/jsoup.git",
+            "d90d57521d931db7bf7ee464a4c0a1a9293db088",
+            "MIT",
+        ),
+        Corpus(
+            "jv_commons-lang",
+            "https://github.com/apache/commons-lang.git",
+            "30975d5750c33b38b6bf19d7c2d129360416fff5",
+            "Apache-2.0",
+        ),
+        Corpus(
+            "jv_picocli",
+            "https://github.com/remkop/picocli.git",
+            "10509c0af89aa3254ca14ba90d9b3b7168e57994",
+            "Apache-2.0",
+        ),
+        Corpus(
+            "jv_junit4",
+            "https://github.com/junit-team/junit4.git",
+            "890f3c972647de378f25e7271d8fbbd9d3456b79",
+            "EPL-1.0",
+        ),
+        Corpus(
+            "jv_guava",
+            "https://github.com/google/guava.git",
+            "a9904bfefae74c6da112701bdf35740fe37f0012",
+            "Apache-2.0",
+        ),
+    ),
 }
 
 
