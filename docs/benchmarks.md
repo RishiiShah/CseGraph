@@ -527,3 +527,98 @@ What the resolver does, each rule backed by a false link measured above:
   parameter types, `var` initialized by a method call, method references, and Kotlin, Scala or
   Groovy sources in the same repository.
 - **One run per repository.** The sample of non-colliding names is evenly spaced, not random.
+
+## Go
+
+Measured 2026-12-11 on an Apple M4 (macOS arm64, go1.27.3), one run per repository, CseGraph
+only. Six repositories pinned in `tools/bootstrap_language_corpora.py`
+(`python tools/bootstrap_language_corpora.py --language go`): cobra adbc881 (36 `.go` files),
+testify 87a7b9d (61), fzf 75bf7e1 (91), gin eb4d4b5 (98), caddy 23ef0d1 (429), hugo 165d80e
+(966). All are under `sandbox/`, never CseGraph itself.
+
+The ground truth for both measurements is `go/parser` and `go/types` through
+`golang.org/x/tools/go/packages` (`tools/benchmarks/go_ground_truth`), the type checker the
+compiler uses, with test files loaded alongside their packages. It shares no code with
+tree-sitter.
+
+### Name-based lookup
+
+`tools/benchmarks/competitor_lookup.py --go-repos`. Per repository up to 150 functions or
+methods whose name is declared once (interface methods count as declarations), and every file
+that calls that name. A conversion such as `[]byte(x)` is not a call.
+
+| Repository (files) | Lookups | Definition found | Caller recall | Caller precision | Duplicate names reported | Index |
+|---|---:|---:|---:|---:|---:|---|
+| cobra (36) | 150 | 1.000 | 0.968 | 0.996 | 6/6 | 0.56 s, 60 MB, 10 MB |
+| testify (61) | 150 | 0.973 | 0.930 | 0.996 | 75/75 | 0.98 s, 84 MB, 20 MB |
+| fzf (91) | 150 | 0.947 | 0.913 | 0.981 | 67/67 | 1.01 s, 74 MB, 13 MB |
+| gin (98) | 150 | 0.987 | 0.936 | 1.000 | 68/68 | 1.07 s, 87 MB, 19 MB |
+| caddy (429) | 150 | 0.993 | 0.943 | 0.993 | 75/75 | 4.31 s, 188 MB, 76 MB |
+| hugo (966) | 150 | 1.000 | 0.984 | 0.993 | 75/75 | 7.32 s, 250 MB, 127 MB |
+| **All** | **900** | **0.983** | **0.946** | **0.993** | **366/366** | |
+
+A second index of identical files gave identical answers to all 900 repeat lookups. Query
+latency was 0.06 s (p50) and 0.08 s (p95). The fzf definition misses are functions defined in
+both `x_unix.go` and `x_windows.go`: the truth type-checks only this platform's file, while
+CseGraph indexes both and correctly reports the name as ambiguous.
+
+### Type-resolved lookup
+
+`tools/benchmarks/semantic_lookup.py --language go`. go/types resolves each call to the
+declaration it invokes, so `buf.Write(x)` on a `bytes.Buffer` is never a repository `Write`.
+Targets are functions and methods whose name is declared once; common names are not excluded.
+A target is *exposed* when some file calls a different function of that name. All 243 exposed
+targets are measured; the clean targets are sampled evenly, up to 300 targets per repository.
+
+Before: a call resolved by its bare name. After: resolution uses how the call was written and
+the receiver's written type.
+
+| Repository | Functions | Exposed | Calls go/types resolved | Precision before → after | Recall before → after | Targets with a false link |
+|---|---:|---:|---:|---:|---:|---:|
+| cobra | 595 | 11 | 92% | 0.860 → 0.985 | 0.972 → 0.937 | 11 → 2 |
+| testify | 1,529 | 14 | 88% | 0.873 → 1.000 | 0.993 → 0.954 | 12 → 0 |
+| fzf | 974 | 20 | 64% | 0.898 → 0.987 | 0.991 → 0.963 | 16 → 1 |
+| gin | 1,342 | 15 | 95% | 0.730 → 1.000 | 0.950 → 0.933 | 13 → 0 |
+| caddy | 3,918 | 65 | 87% | 0.565 → 0.970 | 0.899 → 0.835 | 62 → 12 |
+| hugo | 9,443 | 118 | 89% | 0.285 → 0.977 | 0.978 → 0.933 | 101 → 7 |
+| **All (1,800 targets)** | | **243** | | **0.567 → 0.982** | **0.953 → 0.909** | **215 → 22** |
+
+| Group | Targets | Precision before → after | Recall before → after | Targets with a false link |
+|---|---:|---:|---:|---:|
+| Names with no collision | 1,557 | 1.000 → 1.000 | 0.969 → 0.964 | 0% → 0% |
+| Names with a collision | 243 | 0.291 → 0.941 | 0.920 → 0.797 | 96.0% → 9.8% |
+
+Rates are over targets whose definition was found. For names that something else shares, name
+matching alone was wrong for 96% of targets (hugo: 101 of 300 targets had a false caller) and
+now is for 10%. Recall on those names fell 0.920 → 0.797. Of the 167 caller files CseGraph
+misses, 134 (80%) involve a name the standard library also defines (`Write`, `Get`, `Close`).
+
+What the resolver does, each rule backed by a false link measured above:
+
+- `f()` reaches a function in the same package (directory) and nothing elsewhere: Go has no
+  repository-wide lookup for a bare name.
+- `recv.M()` on the method's own receiver variable reaches that type's method; a method promoted
+  from an embedded type falls back to a unique method in the package.
+- `pkg.F()` reaches a function in the directory the import names. The module path is read from
+  `go.mod`; an import outside the module (`fmt`, `gopkg.in/yaml.v3`) reaches nothing.
+- `value.M()` reads the receiver's written type: a parameter, a `var x T`, `x := T{...}` or
+  `&T{...}`, or a field of the receiver (`p.cache.Get()`). A repository type gives its method;
+  an external type (`bytes.Buffer`) gives none. With no written type, a unique repository
+  method is linked unless the standard library has an exported method of that name. The 1,183
+  names come from go/types over `std` (`tools/generate_go_std_names.py`).
+- Interface methods are declarations of their own (`Sink.Flush`), so a call through an interface
+  variable reaches the interface method, as in go/types, not an implementation.
+
+### Limits of this measurement
+
+- **Truth gaps.** go/types resolved 64% to 95% of calls (fzf is lowest). Packages that only
+  build on another platform are not analysed. A caller whose call go/types did not resolve is
+  reported as unverifiable and counts for neither side (29 caller files across the six
+  repositories).
+- **One platform.** Files excluded by build constraints on macOS arm64 are not in the truth, but
+  CseGraph indexes them.
+- **Not handled**: the type of a call's result (`x := f(); x.M()` is linked by name), method
+  values, dot imports, generic type parameters' methods, modules that import each other
+  through `replace`, and cgo.
+- **Cost of the truth**: type-checking dependencies from source took 4.7 GB for hugo.
+- **One run per repository.** The sample of non-colliding names is evenly spaced, not random.

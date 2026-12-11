@@ -353,10 +353,33 @@ def make_java_config() -> LanguageConfig:
     )
 
 
+def make_go_config() -> LanguageConfig:
+    """Build the Go parser configuration."""
+    return LanguageConfig(
+        name="go",
+        extensions=(".go",),
+        lang_map=LazyLanguageMap({".go": LanguageLoader("tree_sitter_go")}),
+        class_types=frozenset({"type_spec"}),
+        class_wrapper_types=frozenset({"type_declaration"}),
+        class_body_field="type",
+        function_types=frozenset({"function_declaration", "method_declaration", "method_elem"}),
+        call_types=frozenset({"call_expression"}),
+        function_boundary_types=frozenset({"function_declaration", "method_declaration"}),
+        method_receiver_field="receiver",
+        repeatable_definitions=True,
+        call_forms=True,
+        extra_excluded_dirs=frozenset({"vendor", "testdata"}),
+        test_dir_prefixes=("test/", "tests/"),
+        test_file_suffixes=("_test",),
+        test_name_prefixes=("Test", "Benchmark", "Example", "Fuzz"),
+    )
+
+
 LANGUAGE_FACTORIES = (
     make_python_config,
     make_typescript_config,
     make_rust_config,
     make_java_config,
+    make_go_config,
 )
 ALL_LANGUAGE_FACTORIES = LANGUAGE_FACTORIES

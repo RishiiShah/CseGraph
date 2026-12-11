@@ -53,10 +53,13 @@ INDEX_TIMEOUT = 3600
 QUERY_TIMEOUT = 180
 JS_TRUTH_SCRIPT = Path(__file__).with_name("js_ground_truth.cjs")
 JAVA_TRUTH_SOURCE = Path(__file__).with_name("java_ground_truth") / "JavaTruth.java"
+GO_TRUTH_DIR = Path(__file__).with_name("go_ground_truth")
+GO_TRUTH_BIN = GO_TRUTH_DIR / "bin" / "go_ground_truth"
 RUST_TRUTH_DIR = Path(__file__).with_name("rust_ground_truth")
 RUST_TRUTH_BIN = RUST_TRUTH_DIR / "target" / "release" / "rust_ground_truth"
 JS_SUFFIXES = (".js", ".mjs", ".cjs", ".jsx", ".ts", ".mts", ".cts", ".tsx")
 _RUST_SKIP = re.compile(r"(^|/)(target|vendor)/")
+_GO_SKIP = re.compile(r"(^|/)(vendor|testdata|node_modules)/")
 _JAVA_SKIP = re.compile(r"(^|/)(target|build|vendor|\.git)/|(^|/)module-info\.java$")
 _JS_SKIP = re.compile(
     r"(^|/)(node_modules|dist|build|vendor|coverage)/|\.d\.(ts|cts|mts)$|\.min\.js$"
@@ -206,6 +209,8 @@ def ground_truth(repo: Path, per_repo: int, language: str = "python") -> GroundT
         defs, calls, files = _rust_truth(repo)
     elif language == "java":
         defs, calls, files = _java_truth(repo)
+    elif language == "go":
+        defs, calls, files = _go_truth(repo)
     else:
         defs, calls, files = _javascript_truth(repo)
     return _select(defs, calls, per_repo, files)
@@ -285,6 +290,48 @@ def java_truth_data(repo: Path) -> dict[str, Any]:
     data = json.loads(proc.stdout)
     data["listed"] = len(listed)
     return data
+
+
+def go_truth_data(repo: Path) -> dict[str, Any]:
+    """Run tools/benchmarks/go_ground_truth (go/packages and go/types) over the repo."""
+    if not GO_TRUTH_BIN.is_file():
+        subprocess.run(
+            ["go", "build", "-o", str(GO_TRUTH_BIN), "."],
+            cwd=GO_TRUTH_DIR,
+            check=True,
+            capture_output=True,
+        )
+    listed = [
+        rel
+        for rel in subprocess.run(
+            ["git", "ls-files", "*.go"], cwd=repo, capture_output=True, text=True, check=True
+        ).stdout.split("\n")
+        if rel and not _GO_SKIP.search(rel)
+    ]
+    proc = subprocess.run(
+        [str(GO_TRUTH_BIN), str(repo)],
+        input=json.dumps(listed),
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=1800,
+        env={**os.environ, "GOFLAGS": "-mod=mod"},
+    )
+    if proc.returncode != 0:
+        raise RuntimeError(f"go ground truth failed: {proc.stderr[-400:]}")
+    data = json.loads(proc.stdout)
+    data["listed"] = len(listed)
+    return data
+
+
+def _go_truth(
+    repo: Path,
+) -> tuple[dict[str, list[tuple[Any, ...]]], dict[str, set[str]], int]:
+    """Ground truth from go/types (tools/benchmarks/go_ground_truth)."""
+    data = go_truth_data(repo)
+    defs = {name: [tuple(item) for item in items] for name, items in data["defs"].items()}
+    calls = {name: set(paths) for name, paths in data["calls"].items()}
+    return defs, calls, data["listed"]
 
 
 def _java_truth(
@@ -865,6 +912,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--js-repos", nargs="*", default=[], help="JavaScript/TypeScript repos")
     parser.add_argument("--rust-repos", nargs="*", default=[], help="Rust repos")
     parser.add_argument("--java-repos", nargs="*", default=[], help="Java repos")
+    parser.add_argument("--go-repos", nargs="*", default=[], help="Go repos")
     parser.add_argument("--per-repo", type=int, default=30)
     parser.add_argument(
         "--determinism", action="store_true", help="index a second copy and compare every answer"
@@ -890,6 +938,7 @@ def main(argv: list[str] | None = None) -> int:
         + [(rel, "js") for rel in args.js_repos]
         + [(rel, "rust") for rel in args.rust_repos]
         + [(rel, "java") for rel in args.java_repos]
+        + [(rel, "go") for rel in args.go_repos]
     )
     for rel, _ in plan:
         _validate_benchmark_source(REPO_ROOT / rel)

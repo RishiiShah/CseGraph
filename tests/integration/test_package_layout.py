@@ -22,6 +22,7 @@ CORE_LANGUAGE_DEPENDENCIES = [
     "tree-sitter-javascript>=0.23",
     "tree-sitter-rust>=0.23",
     "tree-sitter-java>=0.23",
+    "tree-sitter-go>=0.23",
 ]
 
 
