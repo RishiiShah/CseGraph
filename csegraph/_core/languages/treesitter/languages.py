@@ -321,5 +321,42 @@ def make_rust_config() -> LanguageConfig:
     )
 
 
-LANGUAGE_FACTORIES = (make_python_config, make_typescript_config, make_rust_config)
+def make_java_config() -> LanguageConfig:
+    """Build the Java parser configuration."""
+    return LanguageConfig(
+        name="java",
+        extensions=(".java",),
+        lang_map=LazyLanguageMap({".java": LanguageLoader("tree_sitter_java")}),
+        class_types=frozenset(
+            {
+                "class_declaration",
+                "interface_declaration",
+                "enum_declaration",
+                "record_declaration",
+                "annotation_type_declaration",
+            }
+        ),
+        function_types=frozenset({"method_declaration"}),
+        constructor_types=frozenset({"constructor_declaration", "compact_constructor_declaration"}),
+        call_types=frozenset({"method_invocation"}),
+        function_boundary_types=frozenset(
+            {"method_declaration", "constructor_declaration", "compact_constructor_declaration"}
+        ),
+        member_wrapper_types=frozenset({"enum_body_declarations"}),
+        nested_classes=True,
+        nested_functions=True,
+        repeatable_definitions=True,
+        call_forms=True,
+        extra_excluded_dirs=frozenset({"target", "build", "out"}),
+        test_dir_prefixes=("src/test/", "test/", "tests/"),
+        test_file_suffixes=("Test", "Tests", "IT", "TestCase"),
+    )
+
+
+LANGUAGE_FACTORIES = (
+    make_python_config,
+    make_typescript_config,
+    make_rust_config,
+    make_java_config,
+)
 ALL_LANGUAGE_FACTORIES = LANGUAGE_FACTORIES

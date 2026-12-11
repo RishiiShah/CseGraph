@@ -12,6 +12,7 @@ from typing import Dict, List, Mapping, Optional, Sequence
 
 from csegraph._core.index.lookups import _LazyModuleLookup
 from csegraph._core.index.repository import ProjectIndex
+from csegraph._core.languages.java_std_members import JAVA_STD_MEMBER_NAMES
 from csegraph._core.languages.rust_std_members import RUST_STD_FUNCTIONS, RUST_STD_MEMBER_NAMES
 from csegraph._core.languages.types import ParsedFile, ParsedImport, ParsedReference, ParsedSymbol
 from csegraph._core.text.compression import compact_json
@@ -310,6 +311,16 @@ def _resolve_call_target(
     references: Sequence[ParsedReference] = (),
     owner: str = "",
 ) -> _TargetResolution:
+    if current_file_id.endswith(".java") and any("form" in r.metadata for r in references):
+        return _resolve_java_call(
+            symbol,
+            references,
+            owner,
+            current_file_id,
+            symbol_by_name,
+            node_to_file_node,
+            node_kind_by_id,
+        )
     if current_file_id.endswith(".rs") and any("form" in r.metadata for r in references):
         return _resolve_rust_call(
             symbol,
@@ -375,6 +386,81 @@ def _resolve_call_target(
         return unique
     status = "ambiguous" if len(candidates) > 1 else "unresolved"
     return _TargetResolution(None, status, "unbound_name", tuple(candidates))
+
+
+def _resolve_java_call(
+    name: str,
+    references: Sequence[ParsedReference],
+    owner: str,
+    current_file_id: str,
+    symbol_by_name: Mapping[str, Sequence[str]],
+    node_to_file_node: Mapping[str, str],
+    node_kind_by_id: Mapping[str, str],
+) -> _TargetResolution:
+    """Resolve a Java call from how it was written, not from its bare name.
+
+    ``go()`` and ``this.go()`` reach the enclosing class, then an enclosing or inherited method
+    in the same file, then a unique repository method, unless the JDK defines an instance method
+    of that name (an inherited ``toString()``). ``Type.go()`` reaches that repository type's
+    method, never a method when ``Type`` is external (``Math.max``). ``value.go()`` on an unknown
+    receiver reaches a unique repository method unless the JDK defines one of that name
+    (``list.add``). Overloads are not told apart without argument types, so a name with
+    several overloads in the target type stays unlinked.
+    """
+
+    def java(node_ids: Sequence[str]) -> List[str]:
+        return [n for n in node_ids if node_to_file_node.get(n, "").endswith(".java")]
+
+    def in_type(type_name: str) -> List[str]:
+        return sorted(set(java(symbol_by_name.get(f"{type_name}.{name}", []))))
+
+    named = sorted(set(java(symbol_by_name.get(name, []))))
+    methods = [n for n in named if node_kind_by_id.get(n) in {"method", "function"}]
+    in_jdk = name in JAVA_STD_MEMBER_NAMES
+    found: set[str] = set()
+    typed = False
+    for reference in references:
+        form = reference.metadata.get("form", "free")
+        qualifier = reference.metadata.get("qualifier", "")
+        if form == "path":
+            hits = in_type(qualifier)
+            typed = typed or bool(hits)
+            found.update(hits if len(hits) == 1 else [])
+        elif form == "member":
+            receiver = reference.metadata.get("receiver_type", "")
+            if receiver:
+                hits = in_type(receiver)
+                if hits:
+                    typed = True
+                    found.update(hits if len(hits) == 1 else [])
+                elif any(
+                    node_kind_by_id.get(n) == "class" for n in symbol_by_name.get(receiver, [])
+                ):
+                    # a repository class that inherits the method from a repository parent
+                    if len(methods) == 1:
+                        found.update(methods)
+                # an external class (`List`): the method is not a repository method
+            elif not in_jdk and len(methods) == 1:
+                found.update(methods)
+        else:  # a bare call or `this.go()`
+            hits = in_type(owner) if owner else []
+            if hits:
+                typed = True
+                found.update(hits if len(hits) == 1 else [])
+                continue
+            local = [n for n in methods if node_to_file_node.get(n) == current_file_id]
+            chosen = local or ([] if in_jdk else methods)
+            if len(chosen) == 1:
+                found.update(chosen)
+    if len(found) == 1:
+        target = next(iter(found))
+        same_file = node_to_file_node.get(target) == current_file_id
+        status = "resolved" if (typed or same_file) else "inferred"
+        strategy = "java_type_method" if typed else ("same_file" if same_file else "unique_name")
+        return _TargetResolution(target, status, strategy, (target,))
+    if len(found) > 1:
+        return _TargetResolution(None, "ambiguous", "java_call_form", tuple(sorted(found)))
+    return _TargetResolution(None, "unresolved", "java_call_form", ())
 
 
 def _rust_modules_of(file_id: str) -> frozenset[str]:

@@ -49,6 +49,12 @@ class LanguageConfig:
     macro_call_types: FrozenSet[str] = frozenset()
     # Record how each call was written (free, self, path, member) in its reference metadata.
     call_forms: bool = False
+    # Constructors are symbols named `Class.<init>`, so their calls are not lost.
+    constructor_types: FrozenSet[str] = frozenset()
+    # Classes declared inside a class body are indexed too (Java's nested and inner classes).
+    nested_classes: bool = False
+    # Wrappers inside a class body whose children are members (Java's enum bodies).
+    member_wrapper_types: FrozenSet[str] = frozenset()
 
     heritage_type: str = ""
     heritage_clause_types: FrozenSet[str] = frozenset()

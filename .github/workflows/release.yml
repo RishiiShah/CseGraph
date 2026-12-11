@@ -209,7 +209,9 @@ jobs:
           wheels = sorted(Path("dist").glob("csegraph-*.whl"))
           sdists = sorted(Path("dist").glob("csegraph-*.tar.gz"))
           assert len(wheels) == 1, wheels
-          assert wheels[0].stat().st_size <= 175 * 1024, wheels[0].stat().st_size
+          # 175 KB before the Rust, Java, and Go standard-library name tables, which are
+          # about 35 KB compressed (csegraph/_core/languages/*_std_members.py).
+          assert wheels[0].stat().st_size <= 216 * 1024, wheels[0].stat().st_size
           index_path = Path("benchmarks/fixtures/adaptive_pr/.csegraph/index.db")
           assert index_path.is_file(), index_path
           assert len(sdists) == 1, sdists

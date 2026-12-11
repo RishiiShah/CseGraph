@@ -427,3 +427,103 @@ What the resolver does, each rule backed by a false link measured above:
 - **One run per repository.** The sample of non-colliding names is evenly spaced, not random.
   Repositories are libraries and command-line tools; none is a service with heavy generated
   code.
+
+## Java
+
+Measured 2026-12-11 on an Apple M4 (macOS, OpenJDK 25.0.3), one run per repository, CseGraph
+only. Six repositories pinned in `tools/bootstrap_language_corpora.py`
+(`python tools/bootstrap_language_corpora.py --language java`): gson b222bd6 (268 `.java`
+files), jsoup d90d575 (215), commons-lang 30975d5 (664), picocli 10509c0 (410), junit4 890f3c9
+(471), guava a9904bf (3,234). All are under `sandbox/`, never CseGraph itself.
+
+The ground truth for both measurements is `javac`'s compiler API
+(`tools/benchmarks/java_ground_truth/JavaTruth.java`), which shares no code with tree-sitter. It
+parses and attributes every file with the repository's own source roots on the source path and
+no class path.
+
+### Name-based lookup
+
+`tools/benchmarks/competitor_lookup.py --java-repos`. Per repository up to 150 methods whose
+name is declared once, and every file that invokes that name. Constructors are not definitions;
+`super(...)` and `this(...)` are not method calls.
+
+| Repository (files) | Lookups | Definition found | Caller recall | Caller precision | Duplicate names reported | Index |
+|---|---:|---:|---:|---:|---:|---|
+| gson (268) | 150 | 0.993 | 0.887 | 1.000 | 74/75 | 2.0 s, 180 MB, 80 MB |
+| jsoup (215) | 150 | 0.987 | 0.964 | 1.000 | 75/75 | 2.4 s, 187 MB, 65 MB |
+| commons-lang (664) | 150 | 0.993 | 0.971 | 1.000 | 74/75 | 8.4 s, 373 MB, 321 MB |
+| picocli (410) | 150 | 0.980 | 0.951 | 1.000 | 73/75 | 5.9 s, 282 MB, 172 MB |
+| junit4 (471) | 150 | 0.960 | 0.921 | 0.998 | 73/75 | 1.2 s, 114 MB, 35 MB |
+| guava (3,234) | 92 | 0.967 | 0.946 | 1.000 | 75/75 | 34.0 s, 863 MB, 872 MB |
+| **All** | **842** | **0.981** | **0.940** | **1.000** | **444/450** | |
+
+A second index of identical files gave identical answers to all 750 repeat lookups (guava was
+over the 1,200-file determinism limit and was not repeated). Query latency was 0.07 s (p50) and
+0.11 s (p95). Guava's index database is 872 MB for 3,234 files, the largest in this report.
+
+### Type-resolved lookup
+
+`tools/benchmarks/semantic_lookup.py --language java`. javac resolves each invocation to the
+method it calls, so `names.add(x)` on a `List` is `List.add`, not a repository `add`. Targets
+are methods whose name is declared once; common names are not excluded. A target is *exposed*
+when some file invokes a different method of that name. All 309 exposed targets are measured;
+the clean targets are sampled evenly, up to 300 targets per repository.
+
+Before: a call resolved by its bare name. After: resolution uses how the call was written and
+the receiver's declared type.
+
+| Repository | Methods | Exposed | Calls javac resolved | Precision before → after | Recall before → after | Targets with a false link |
+|---|---:|---:|---:|---:|---:|---:|
+| gson | 3,296 | 36 | 59% | 0.486 → 0.891 | 0.833 → 0.839 | 30 → 4 |
+| jsoup | 4,744 | 36 | 79% | 0.665 → 0.975 | 0.921 → 0.918 | 23 → 4 |
+| commons-lang | 11,644 | 68 | 66% | 0.374 → 0.959 | 0.972 → 0.966 | 64 → 6 |
+| picocli | 6,555 | 51 | 75% | 0.607 → 0.996 | 0.777 → 0.766 | 23 → 1 |
+| junit4 | 4,001 | 26 | 90% | 0.512 → 0.981 | 0.975 → 0.987 | 19 → 1 |
+| guava | 55,742 | 92 | 37% | 0.750 → 1.000 | 1.000 → 1.000 | 3 → 0 |
+| **All (1,800 targets)** | | **309** | | **0.537 → 0.966** | **0.877 → 0.875** | **162 → 16** |
+
+| Group | Targets | Precision before → after | Recall before → after | Targets with a false link |
+|---|---:|---:|---:|---:|
+| Names with no collision | 1,491 | 1.000 → 1.000 | 0.948 → 0.975 | 0% → 0% |
+| Names with a collision | 309 | 0.352 → 0.928 | 0.809 → 0.778 | 55.3% → 5.4% |
+
+Rates are over targets whose definition was found. For names that something else shares, name
+matching alone was wrong for 55% of targets and now is for 5%. Recall on those names fell
+0.809 → 0.778. Of the 142 caller files CseGraph misses, 49 (35%) involve a name the JDK also
+defines; most of the rest call through a receiver whose type the source does not state, such
+as `a.b().c()`.
+
+What the resolver does, each rule backed by a false link measured above:
+
+- `go()` and `this.go()` reach the enclosing class's method; failing that, a unique method in
+  the same file (an outer class), then a unique repository method, unless the JDK defines an
+  instance method of that name (an inherited `toString()`).
+- `Type.go()` reaches that repository type's method, never a repository method when `Type` is
+  external (`Math.max`).
+- `value.go()` reads the receiver's declared type from the source: a parameter, a local
+  variable, a field, `this.field`, `new Foo()`, a cast, or a for-each variable. A repository
+  type gives that type's method. An external type (`List`) gives no repository method. With no
+  written type (`a.b().c()`), a unique repository method is linked unless the JDK has a method
+  of that name.
+- Overloads are separate symbols and are not told apart without argument types, so a call to
+  an overloaded name stays unlinked.
+- The 4,008 JDK names are the public and protected instance methods of `java.base`, by
+  reflection (`tools/generate_java_std_names.py`). The first version read every `java.*` module
+  (10,478 names, 5,698 of them from `java.desktop`); on five of the repositories the narrower
+  list gave the same precision (0.965 against 0.967) and higher recall (picocli 0.741 → 0.766,
+  jsoup 0.906 → 0.918), and it keeps the wheel under its size limit.
+
+### Limits of this measurement
+
+- **Truth gaps.** javac resolved 37% to 90% of invocations because the repositories' own
+  dependencies (JUnit, Truth, checker annotations) are not on the class path. A caller whose
+  call javac could not resolve is reported as unverifiable and counts for neither side (174
+  caller files across the six repositories). Guava's 37% makes its sample the weakest: most of
+  its measurable targets have no resolved callers.
+- **The JDK name list stops at `java.base`.** A repository method named like a method in
+  `java.xml`, `java.sql`, or `java.logging` can be linked to a call that is really the JDK's.
+- **Not handled**: imports (a method reached only through a static import is linked by name),
+  inheritance from a repository superclass beyond a unique-name guess, generics and lambdas'
+  parameter types, `var` initialized by a method call, method references, and Kotlin, Scala or
+  Groovy sources in the same repository.
+- **One run per repository.** The sample of non-colliding names is evenly spaced, not random.

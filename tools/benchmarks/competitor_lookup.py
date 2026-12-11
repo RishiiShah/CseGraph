@@ -52,10 +52,12 @@ DEFAULT_REPOS = ("sandbox/requests", "sandbox/click", "sandbox/flask", "sandbox/
 INDEX_TIMEOUT = 3600
 QUERY_TIMEOUT = 180
 JS_TRUTH_SCRIPT = Path(__file__).with_name("js_ground_truth.cjs")
+JAVA_TRUTH_SOURCE = Path(__file__).with_name("java_ground_truth") / "JavaTruth.java"
 RUST_TRUTH_DIR = Path(__file__).with_name("rust_ground_truth")
 RUST_TRUTH_BIN = RUST_TRUTH_DIR / "target" / "release" / "rust_ground_truth"
 JS_SUFFIXES = (".js", ".mjs", ".cjs", ".jsx", ".ts", ".mts", ".cts", ".tsx")
 _RUST_SKIP = re.compile(r"(^|/)(target|vendor)/")
+_JAVA_SKIP = re.compile(r"(^|/)(target|build|vendor|\.git)/|(^|/)module-info\.java$")
 _JS_SKIP = re.compile(
     r"(^|/)(node_modules|dist|build|vendor|coverage)/|\.d\.(ts|cts|mts)$|\.min\.js$"
 )
@@ -202,6 +204,8 @@ def ground_truth(repo: Path, per_repo: int, language: str = "python") -> GroundT
         defs, calls, files = _python_truth(repo)
     elif language == "rust":
         defs, calls, files = _rust_truth(repo)
+    elif language == "java":
+        defs, calls, files = _java_truth(repo)
     else:
         defs, calls, files = _javascript_truth(repo)
     return _select(defs, calls, per_repo, files)
@@ -257,6 +261,40 @@ def _python_truth(
             continue
         _collect(tree, rel, defs, calls)
     return defs, calls, len(listed)
+
+
+def java_truth_data(repo: Path) -> dict[str, Any]:
+    """Run tools/benchmarks/java_ground_truth/JavaTruth.java over the repo's tracked files."""
+    listed = [
+        rel
+        for rel in subprocess.run(
+            ["git", "ls-files", "*.java"], cwd=repo, capture_output=True, text=True, check=True
+        ).stdout.split("\n")
+        if rel and not _JAVA_SKIP.search(rel)
+    ]
+    proc = subprocess.run(
+        ["java", "-Xmx6g", str(JAVA_TRUTH_SOURCE), str(repo)],
+        input=json.dumps(listed),
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=1800,
+    )
+    if proc.returncode != 0:
+        raise RuntimeError(f"java ground truth failed: {proc.stderr[-400:]}")
+    data = json.loads(proc.stdout)
+    data["listed"] = len(listed)
+    return data
+
+
+def _java_truth(
+    repo: Path,
+) -> tuple[dict[str, list[tuple[Any, ...]]], dict[str, set[str]], int]:
+    """Ground truth from javac (tools/benchmarks/java_ground_truth)."""
+    data = java_truth_data(repo)
+    defs = {name: [tuple(item) for item in items] for name, items in data["defs"].items()}
+    calls = {name: set(paths) for name, paths in data["calls"].items()}
+    return defs, calls, data["listed"]
 
 
 def _rust_truth(
@@ -826,6 +864,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--repos", nargs="*", default=list(DEFAULT_REPOS), help="Python repos")
     parser.add_argument("--js-repos", nargs="*", default=[], help="JavaScript/TypeScript repos")
     parser.add_argument("--rust-repos", nargs="*", default=[], help="Rust repos")
+    parser.add_argument("--java-repos", nargs="*", default=[], help="Java repos")
     parser.add_argument("--per-repo", type=int, default=30)
     parser.add_argument(
         "--determinism", action="store_true", help="index a second copy and compare every answer"
@@ -850,6 +889,7 @@ def main(argv: list[str] | None = None) -> int:
         [(rel, "python") for rel in args.repos]
         + [(rel, "js") for rel in args.js_repos]
         + [(rel, "rust") for rel in args.rust_repos]
+        + [(rel, "java") for rel in args.java_repos]
     )
     for rel, _ in plan:
         _validate_benchmark_source(REPO_ROOT / rel)

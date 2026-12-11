@@ -6,6 +6,24 @@ All notable changes to CseGraph are recorded here.
 
 ### Added
 
+- Java (`.java`) is indexed: classes, interfaces, enums (including constant bodies), records,
+  nested, inner and anonymous classes, methods, constructors (`Class.<init>`), and overloads as
+  separate symbols. Class-level calls (field initializers, static blocks) stay with the class.
+  `target/`, `build/`, and `out/` are skipped. New runtime dependency: `tree-sitter-java`. Run
+  `csegraph index` on a Java repository to use it.
+- Java calls resolve from how they were written and from the receiver's declared type
+  (parameter, local, field, `new Foo()`, cast): `names.add(x)` on a `List` is not linked to a
+  repository `add`, and `Math.max` is not linked to a repository `max`. Against javac's
+  type-resolved truth on six repositories (1,800 targets) micro precision rose from 0.537 to
+  0.966 and recall stayed at 0.875 (0.877 before); for names that something else shares,
+  precision rose from 0.352 to 0.928. See `docs/benchmarks.md`.
+- The wheel size limit in `ci.yml` and `release.yml` rises from 175 KB to 216 KB. The standard
+  library name tables that stop a repository method from collecting library callers
+  (`csegraph/_core/languages/*_std_members.py`) are about 35 KB compressed.
+- `tools/benchmarks/java_ground_truth/JavaTruth.java` (javac) provides both the name-based and
+  the type-resolved Java truth, and `tools/generate_java_std_names.py` reads the JDK's instance
+  method names by reflection.
+
 - Rust (`.rs`) is indexed: functions, methods (named `Type.method`, with generic and trait
   `impl` blocks reduced to the bare type), structs, enums, unions, traits, nested
   functions, items defined inside item macros (`cfg_time! { pub fn ... }`), and calls
