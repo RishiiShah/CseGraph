@@ -300,5 +300,26 @@ def make_python_config() -> LanguageConfig:
     )
 
 
-LANGUAGE_FACTORIES = (make_python_config, make_typescript_config)
+def make_rust_config() -> LanguageConfig:
+    """Build the Rust parser configuration."""
+    return LanguageConfig(
+        name="rust",
+        extensions=(".rs",),
+        lang_map=LazyLanguageMap({".rs": LanguageLoader("tree_sitter_rust")}),
+        class_types=frozenset({"struct_item", "enum_item", "union_item", "trait_item"}),
+        function_types=frozenset({"function_item"}),
+        call_types=frozenset({"call_expression"}),
+        function_boundary_types=frozenset({"function_item", "closure_expression"}),
+        declaration_wrapper_types=frozenset({"mod_item"}),
+        impl_types=frozenset({"impl_item"}),
+        macro_call_types=frozenset({"macro_invocation"}),
+        call_forms=True,
+        nested_functions=True,
+        repeatable_definitions=True,
+        extra_excluded_dirs=frozenset({"target"}),
+        test_dir_prefixes=("tests/", "benches/"),
+    )
+
+
+LANGUAGE_FACTORIES = (make_python_config, make_typescript_config, make_rust_config)
 ALL_LANGUAGE_FACTORIES = LANGUAGE_FACTORIES

@@ -35,6 +35,23 @@ def _node_text(node: Node) -> str:
     return node.text.decode("utf-8") if node.text else ""
 
 
+def _type_name(node: Node) -> str:
+    """The bare name of a type: ``Foo`` for ``Foo<T>``, ``&Foo``, and ``module::Foo``."""
+    for _ in range(8):
+        if node.type == "generic_type":
+            inner = node.child_by_field_name("type")
+        elif node.type == "scoped_type_identifier":
+            inner = node.child_by_field_name("name")
+        elif node.type in {"reference_type", "pointer_type"}:
+            inner = node.child_by_field_name("type")
+        else:
+            break
+        if inner is None:
+            break
+        node = inner
+    return _node_text(node)
+
+
 def _name_of(node: Node, field: str = "name") -> str:
     name_node = node.child_by_field_name(field)
     if name_node:
@@ -49,6 +66,7 @@ def _name_of(node: Node, field: str = "name") -> str:
 
 
 _MAX_SIGNATURE_CHARS = 300
+_ITEM_KEYWORD = re.compile(rb"\b(fn|impl|struct|enum|trait|mod)\b")
 
 
 def _signature_from_node(node: Node, lines: List[str]) -> str:
@@ -107,6 +125,57 @@ def _exact_source_of(node: Node, lines: List[str]) -> str:
     if end_row < len(lines):
         selected[-1] = selected[-1][:end_col]
     return "\n".join(selected)
+
+
+def _call_form(node: Node) -> Dict[str, str]:
+    """How a call was written: ``form`` is free, self, path, or member.
+
+    ``foo(x)`` is free. ``self.foo(x)`` is self. ``Type::foo(x)`` and ``a::b::foo(x)`` are
+    path, with the text before the last ``::`` as ``qualifier``. ``value.foo(x)`` is member.
+    """
+    function = node.child_by_field_name("function")
+    while function is not None and function.type == "generic_function":
+        function = function.child_by_field_name("function")
+    if function is None:
+        return {}
+    if function.type == "field_expression":
+        value = function.child_by_field_name("value")
+        if value is not None and value.type == "self":
+            return {"form": "self"}
+        return {"form": "member"}
+    if function.type == "scoped_identifier":
+        path = function.child_by_field_name("path")
+        return {"form": "path", "qualifier": _node_text(path) if path is not None else ""}
+    return {"form": "free"}
+
+
+def _token_call_form(tokens: List[Node], index: int) -> Dict[str, str]:
+    """The form of a call written as macro tokens: the tokens before the name say which."""
+    previous = tokens[index - 1] if index else None
+    if previous is not None and previous.type == ".":
+        owner = tokens[index - 2] if index >= 2 else None
+        if (
+            owner is not None
+            and owner.type in {"self", "identifier"}
+            and _node_text(owner) == "self"
+        ):
+            return {"form": "self"}
+        return {"form": "member"}
+    if previous is not None and previous.type == "::":
+        qualifier = tokens[index - 2] if index >= 2 else None
+        return {"form": "path", "qualifier": _node_text(qualifier) if qualifier else ""}
+    return {"form": "free"}
+
+
+def _contains_error_node(root: Node) -> bool:
+    """True when the tree holds a real syntax error; a MISSING placeholder does not count."""
+    stack = [root]
+    while stack:
+        node = stack.pop()
+        if node.type == "ERROR":
+            return True
+        stack.extend(node.children)
+    return False
 
 
 def _reference_from_node(
@@ -615,13 +684,28 @@ class TreeSitterParser(BaseParser):
                     class_name,
                     class_map,
                 )
+            elif child.type in cfg.macro_call_types:
+                inner = self._reparse_macro_items(child)
+                if inner is not None:
+                    self._extract_symbols(
+                        inner,
+                        rel_path,
+                        lines,
+                        symbols,
+                        file_is_test,
+                        parent_class_id,
+                        class_name,
+                        class_map,
+                    )
             elif cfg.nested_functions:
                 self._walk_nested_functions(child, rel_path, lines, symbols, file_is_test)
 
         if top_level:
             self._fixup_methods(symbols, class_map)
-            if cfg.nested_functions:
+            if cfg.nested_functions or cfg.repeatable_definitions:
                 self._separate_duplicate_ids(symbols)
+            if cfg.repeatable_definitions:
+                symbols.sort(key=lambda symbol: symbol.parent_symbol_id is not None)
 
     def _extract_class(
         self,
@@ -979,7 +1063,7 @@ class TreeSitterParser(BaseParser):
     ) -> None:
         cfg = self._config
         type_node = node.child_by_field_name(cfg.impl_type_field)
-        impl_name = _node_text(type_node) if type_node else ""
+        impl_name = _type_name(type_node) if type_node else ""
         if not impl_name:
             return
         parent_id = class_map.get(impl_name)
@@ -1126,18 +1210,26 @@ class TreeSitterParser(BaseParser):
         if node is None:
             return
         cfg = self._config
+        if node.type in cfg.macro_call_types:
+            for child in node.children:
+                if child.type == "token_tree":
+                    self._scan_macro_tokens(child, lines, refs)
+            return
         if node.type in cfg.call_types:
             name_node = self._call_name_node(node)
             if name_node:
                 name = _node_text(name_node)
                 if name:
+                    metadata = {"name_node_type": name_node.type}
+                    if cfg.call_forms:
+                        metadata.update(_call_form(node))
                     refs.append(
                         _reference_from_node(
                             kind="calls",
                             name=name,
                             node=node,
                             lines=lines,
-                            metadata={"name_node_type": name_node.type},
+                            metadata=metadata,
                         )
                     )
             else:
@@ -1161,12 +1253,72 @@ class TreeSitterParser(BaseParser):
             if include_nested or child.type not in stop:
                 self._walk_call_references(child, lines, refs, include_nested, boundaries, skip)
 
+    def _reparse_macro_items(self, macro: Node) -> Optional[Node]:
+        """Parse the body of an item macro as source code, keeping every line and column.
+
+        ``cfg_time! { pub fn enable_time() {} }`` and ``generate! { impl Trailer { ... } }``
+        define real items, but the grammar exposes the body as flat tokens. The body is parsed
+        again with blank space before it, so each node keeps its position in the file. A body
+        that does not parse cleanly, or that holds no item keyword, is left alone.
+        """
+        tree = next((child for child in macro.children if child.type == "token_tree"), None)
+        if tree is None or tree.text is None or len(tree.text) < 3:
+            return None
+        inner = tree.text[1:-1]
+        if not _ITEM_KEYWORD.search(inner):
+            return None
+        row, column = tree.start_point
+        masked = b"\n" * row + b" " * (column + 1) + inner
+        language = next(iter(self._config.lang_map.values()))
+        parsed = Parser(language).parse(masked)
+        if _contains_error_node(parsed.root_node):
+            return None
+        return parsed.root_node
+
+    def _scan_macro_tokens(self, tree: Node, lines: List[str], refs: List[ParsedReference]) -> None:
+        """Calls inside a macro's argument tokens: a name directly followed by ``( ... )``.
+
+        A macro argument is not parsed as an expression, so ``println!("{}", f(x))`` holds the
+        tokens ``f`` and ``(x)`` and no call node. A nested macro (``name!(...)``) has a ``!``
+        between them, and ``fn name(...)`` is a definition, so neither counts.
+        """
+        children = tree.children
+        for index, child in enumerate(children):
+            if child.type == "token_tree":
+                self._scan_macro_tokens(child, lines, refs)
+            elif child.type == "identifier" and index + 1 < len(children):
+                following = children[index + 1]
+                before = children[index - 1].type if index else ""
+                if (
+                    following.type == "token_tree"
+                    and following.text is not None
+                    and following.text.startswith(b"(")
+                    and before != "fn"
+                ):
+                    metadata = {"name_node_type": "identifier", "via": "macro"}
+                    if self._config.call_forms:
+                        metadata.update(_token_call_form(children, index))
+                    refs.append(
+                        _reference_from_node(
+                            kind="calls",
+                            name=_node_text(child),
+                            node=child,
+                            lines=lines,
+                            metadata=metadata,
+                        )
+                    )
+
     def _call_name_node(self, node: Node) -> Optional[Node]:
         fn = node.child_by_field_name("function")
         if not fn:
             fn = node.child_by_field_name("name")
         if not fn:
             return None
+        if fn.type == "generic_function":
+            inner = fn.child_by_field_name("function")
+            if inner is None:
+                return None
+            fn = inner
         if fn.type == "identifier":
             return fn
         if fn.type == "member_expression":

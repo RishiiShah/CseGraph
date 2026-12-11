@@ -52,7 +52,10 @@ DEFAULT_REPOS = ("sandbox/requests", "sandbox/click", "sandbox/flask", "sandbox/
 INDEX_TIMEOUT = 3600
 QUERY_TIMEOUT = 180
 JS_TRUTH_SCRIPT = Path(__file__).with_name("js_ground_truth.cjs")
+RUST_TRUTH_DIR = Path(__file__).with_name("rust_ground_truth")
+RUST_TRUTH_BIN = RUST_TRUTH_DIR / "target" / "release" / "rust_ground_truth"
 JS_SUFFIXES = (".js", ".mjs", ".cjs", ".jsx", ".ts", ".mts", ".cts", ".tsx")
+_RUST_SKIP = re.compile(r"(^|/)(target|vendor)/")
 _JS_SKIP = re.compile(
     r"(^|/)(node_modules|dist|build|vendor|coverage)/|\.d\.(ts|cts|mts)$|\.min\.js$"
 )
@@ -197,6 +200,8 @@ def ground_truth(repo: Path, per_repo: int, language: str = "python") -> GroundT
     """Sample uniquely named called functions, and names defined more than once."""
     if language == "python":
         defs, calls, files = _python_truth(repo)
+    elif language == "rust":
+        defs, calls, files = _rust_truth(repo)
     else:
         defs, calls, files = _javascript_truth(repo)
     return _select(defs, calls, per_repo, files)
@@ -251,6 +256,39 @@ def _python_truth(
         except (SyntaxError, UnicodeDecodeError, FileNotFoundError, ValueError, RecursionError):
             continue
         _collect(tree, rel, defs, calls)
+    return defs, calls, len(listed)
+
+
+def _rust_truth(
+    repo: Path,
+) -> tuple[dict[str, list[tuple[Any, ...]]], dict[str, set[str]], int]:
+    """Ground truth from the `syn` parser (tools/benchmarks/rust_ground_truth)."""
+    if not RUST_TRUTH_BIN.is_file():
+        subprocess.run(
+            ["cargo", "build", "--release", "--manifest-path", str(RUST_TRUTH_DIR / "Cargo.toml")],
+            check=True,
+            capture_output=True,
+        )
+    listed = [
+        rel
+        for rel in subprocess.run(
+            ["git", "ls-files", "*.rs"], cwd=repo, capture_output=True, text=True, check=True
+        ).stdout.split("\n")
+        if rel and not _RUST_SKIP.search(rel)
+    ]
+    proc = subprocess.run(
+        [str(RUST_TRUTH_BIN), str(repo)],
+        input=json.dumps(listed),
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=600,
+    )
+    if proc.returncode != 0:
+        raise RuntimeError(f"rust ground truth failed: {proc.stderr[-300:]}")
+    data = json.loads(proc.stdout)
+    defs = {name: [tuple(item) for item in items] for name, items in data["defs"].items()}
+    calls = {name: set(paths) for name, paths in data["calls"].items()}
     return defs, calls, len(listed)
 
 
@@ -787,6 +825,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--graphify")
     parser.add_argument("--repos", nargs="*", default=list(DEFAULT_REPOS), help="Python repos")
     parser.add_argument("--js-repos", nargs="*", default=[], help="JavaScript/TypeScript repos")
+    parser.add_argument("--rust-repos", nargs="*", default=[], help="Rust repos")
     parser.add_argument("--per-repo", type=int, default=30)
     parser.add_argument(
         "--determinism", action="store_true", help="index a second copy and compare every answer"
@@ -807,7 +846,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--output", type=Path, default=OUT)
     args = parser.parse_args(argv)
 
-    plan = [(rel, "python") for rel in args.repos] + [(rel, "js") for rel in args.js_repos]
+    plan = (
+        [(rel, "python") for rel in args.repos]
+        + [(rel, "js") for rel in args.js_repos]
+        + [(rel, "rust") for rel in args.rust_repos]
+    )
     for rel, _ in plan:
         _validate_benchmark_source(REPO_ROOT / rel)
         if not (REPO_ROOT / rel).is_dir():

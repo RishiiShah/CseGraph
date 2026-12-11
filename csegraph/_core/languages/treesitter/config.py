@@ -27,6 +27,11 @@ class LanguageConfig:
     impl_body_field: str = "body"
 
     method_receiver_field: str = ""
+    # A file may define the same name twice and may use a type before defining it. Rust does
+    # both: `impl From<A> for X` and `impl From<B> for X` each define `X.from`, and an impl
+    # block can precede its struct. Repeated ids get their start line, and symbols with a
+    # parent are listed after the symbols that have none, so a parent row exists first.
+    repeatable_definitions: bool = False
 
     export_type: str = ""
 
@@ -39,6 +44,11 @@ class LanguageConfig:
     # Index named functions declared inside other functions (`function helper() {}` and
     # `const helper = () => {}`) as symbols of their own.
     nested_functions: bool = False
+    # Invocations whose arguments are an untyped token tree, such as Rust's `println!(f(x))`.
+    # A name followed directly by a parenthesised group inside one counts as a call.
+    macro_call_types: FrozenSet[str] = frozenset()
+    # Record how each call was written (free, self, path, member) in its reference metadata.
+    call_forms: bool = False
 
     heritage_type: str = ""
     heritage_clause_types: FrozenSet[str] = frozenset()

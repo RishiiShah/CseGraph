@@ -318,3 +318,112 @@ Agent execution requires explicit `--execute-tasks` and `--agent-command`;
 passing requires a nonempty permitted patch, tests, and hidden checks.
 Disposable copies protect measurement state, not the host; commands inherit its
 environment, and `--allow-network` is not a firewall. Run trusted commands only.
+
+## Rust
+
+Measured 2026-12-10 on an Apple M4 (macOS, rustc 1.100.0, rust-analyzer 1.100.0), one run
+per repository, CseGraph only. Six repositories pinned in `tools/bootstrap_language_corpora.py`
+(`python tools/bootstrap_language_corpora.py --language rust`):
+fd 5c8c805 (25 `.rs` files), bat 51f0085 (68), ripgrep 3e85c6c (105), serde_json fb0e084 (73),
+regex fde4946 (227), tokio b1ad429 (816). All are under `sandbox/`, never CseGraph itself.
+
+Two measurements, because a name-based truth cannot tell a real caller from a different
+function that shares the name.
+
+### Name-based lookup
+
+Same method as the other languages (`tools/benchmarks/competitor_lookup.py --rust-repos`). The
+truth is the `syn` parser (`tools/benchmarks/rust_ground_truth`, no tree-sitter code): per
+repository up to 150 functions whose name is defined once, and every file that calls that
+name. It also parses the arguments of macros that read as expressions or statements
+(`println!`, `assert_eq!`, `vec!`, `cfg_time! { fn ... }`).
+
+| Repository (files) | Lookups | Definition found | Caller recall | Caller precision | Duplicate names reported | Index |
+|---|---:|---:|---:|---:|---:|---|
+| fd (25) | 108 | 0.991 | 0.932 | 1.000 | 17/17 | 0.29 s, 50 MB, 4.4 MB |
+| bat (68) | 150 | 0.987 | 0.936 | 1.000 | 35/35 | 1.42 s, 126 MB, 30.5 MB |
+| ripgrep (105) | 150 | 0.987 | 0.936 | 1.000 | 75/75 | 1.09 s, 95 MB, 21.8 MB |
+| serde_json (73) | 150 | 0.980 | 0.821 | 1.000 | 75/75 | 0.48 s, 59 MB, 8.0 MB |
+| regex (227) | 150 | 1.000 | 0.962 | 1.000 | 75/75 | 2.06 s, 129 MB, 34.3 MB |
+| tokio (816) | 150 | 0.967 | 0.891 | 0.983 | 73/75 | 3.27 s, 191 MB, 61.4 MB |
+| **All** | **858** | **0.985** | **0.912** | **0.997** | **350/352** | |
+
+A second index of identical files gave identical answers to all 858 repeat lookups. Query
+latency was 0.06 s (p50) and 0.06 s (p95).
+
+### Type-resolved lookup
+
+`tools/benchmarks/semantic_lookup.py --language rust`. The truth is rust-analyzer's LSIF output
+(`rust-analyzer lsif`), which resolves each call with the compiler front end: `m.lock()` is
+`Mutex::lock`, not a repository function that happens to be named `lock`. A reference counts
+as a call when the identifier is directly followed by `(` or a turbofish and `(`
+(`tools/benchmarks/rust_semantic_truth.py`).
+
+Targets are functions whose name is defined once. Common names are **not** excluded, because
+they are where false links appear. A target is *exposed* when some file calls a function of
+that name that is not this definition. Per repository the exposed targets are all measured
+(274 in total); the clean targets are sampled evenly, up to 300 targets per repository.
+
+Before: the first Rust support, which resolved a call by its bare name as Python does. After:
+resolution uses how the call was written.
+
+| Repository | Targets | Exposed | Precision before → after | Recall before → after | Targets with a false link |
+|---|---:|---:|---:|---:|---:|
+| fd | 300 | 12 | 0.835 → 0.980 | 0.987 → 0.966 | 10 → 3 |
+| bat | 300 | 25 | 0.668 → 0.948 | 0.970 → 0.941 | 20 → 7 |
+| ripgrep | 300 | 57 | 0.584 → 0.895 | 0.987 → 0.800 | 52 → 19 |
+| serde_json | 300 | 22 | 0.806 → 0.962 | 0.979 → 0.913 | 19 → 7 |
+| regex | 300 | 31 | 0.744 → 0.986 | 0.964 → 0.928 | 24 → 4 |
+| tokio | 300 | 127 | 0.524 → 0.738 | 0.977 → 0.835 | 87 → 45 |
+| **All** | **1,800** | **274** | **0.639 → 0.878** | **0.977 → 0.881** | **212 → 85** |
+
+| Group | Targets | Precision before → after | Recall before → after | Targets with a false link |
+|---|---:|---:|---:|---:|
+| Names with no collision | 1,526 | 0.998 → 0.998 | 0.990 → 0.961 | 0.1% → 0.1% |
+| Names with a collision | 274 | 0.389 → 0.693 | 0.953 → 0.745 | 80.2% → 31.7% |
+
+For names that nothing else shares, results are almost the same before and after. For names
+that something else shares, name matching alone was wrong for 80% of targets, and it now is for
+32% (rates are over targets whose definition was found). The cost is recall: 0.953 → 0.745 on
+those names. Of the 177 caller files CseGraph now misses across the six repositories, 152
+(86%) involve a name the standard library also defines (`elapsed`, `offset`, `contains`),
+which CseGraph declines to link when the receiver's type is unknown.
+
+What the resolver does, each rule backed by a false link measured above:
+
+- `self.go()` and `Self::go()` reach the enclosing type's method only.
+- `Type::go()` reaches a repository type's method, never a function when `Type` is external
+  (`Vec::new`, `Mutex::lock`).
+- `module::go()` reaches a function defined in a module of that name, or in a directory of
+  that name (`time::sleep_until` is defined in `time/sleep.rs`). When no repository module
+  matches and the standard library has that function in that module (`panic::catch_unwind`),
+  the call is the standard one. The pairs come from rustdoc's HTML for std
+  (`tools/generate_rust_std_names.py`).
+- `value.go()` on an unknown receiver reaches a unique repository method unless the standard
+  library defines a method of that name. The 1,890 names come from the same rustdoc source.
+  Neither `syn` nor tree-sitter can read all of `core` (nightly syntax in `option.rs` and
+  `result.rs`), which first left `map`, `unwrap`, and `and_then` out of the set.
+- A call inside macro arguments (`println!("{}", f(x))`) counts, with its form read from the
+  tokens before the name (`.`, `::`).
+- Lookup by name prefers an exact-case match (`batch` is not `Batch`), and falls back to a
+  case-insensitive match only when nothing matches exactly.
+
+### Limits of this measurement
+
+- **Truth gaps.** rust-analyzer analyses the active `cfg` for this machine, so code behind
+  `cfg(windows)`, `cfg(loom)` and similar is not in its truth. A caller in such a file
+  (53 in total, 46 of them in tokio) is reported as unverifiable and does not count for or
+  against CseGraph. A `cfg`-disabled function inside an analysed file is not detected, which
+  understates precision.
+- **`syn` skips files it cannot parse**: 2 of bat's `.rs` files. Calls in macros whose
+  arguments read as neither expressions nor statements (`select!`, `quote!`) are not in the
+  name-based truth, so CseGraph's calls found there count as false callers (tokio, precision
+  0.983).
+- **Still wrong without receiver types**: `builder.max_depth(n)` on a type from another crate
+  links to a repository method of the same name (fd: `max_depth`, `threads`).
+- **Not handled**: `use` imports are not parsed, so a method on a type reached only through
+  an import is linked by name; calls through a type alias (`type OwnedDFA = DFA<Vec<u32>>`),
+  trait objects and generics are not resolved by type.
+- **One run per repository.** The sample of non-colliding names is evenly spaced, not random.
+  Repositories are libraries and command-line tools; none is a service with heavy generated
+  code.

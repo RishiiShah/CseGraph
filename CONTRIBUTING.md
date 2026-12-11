@@ -153,8 +153,8 @@ tools/                        # Maintainer utilities and focused benchmark packa
 ## Adding Language Support
 
 Built-in language support uses Tree-sitter grammar packages and private
-`LanguageSpec` entries. CseGraph 2.x intentionally ships only Python,
-JavaScript, and TypeScript support.
+`LanguageSpec` entries. CseGraph 2.x ships Python, JavaScript, TypeScript, and Rust
+support; each added language comes with measured evidence (see step 7).
 
 1. Add the grammar package as a runtime dependency in `pyproject.toml`.
 2. Add a `LanguageSpec` and factory in
@@ -165,6 +165,11 @@ JavaScript, and TypeScript support.
 5. Add integration tests when the language changes indexing, discovery,
    imports, dependency resolution, or context retrieval.
 6. Update the language list in `README.md`.
+7. Measure it before merging, with ground truth from a parser that is not tree-sitter:
+   pin a corpus in `tools/bootstrap_language_corpora.py`, add a name-based truth to
+   `tools/benchmarks/competitor_lookup.py`, and a type-resolved truth to
+   `tools/benchmarks/semantic_lookup.py`. Record both in `docs/benchmarks.md`, including
+   what the truth cannot see. Rust is the worked example.
 
 Do not add a public parser plugin API unless the public contract, tests, and
 documentation are updated in the same change.
