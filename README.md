@@ -118,7 +118,7 @@ per tool, with ground truth from real parsers
 
 | Tool | Caller recall | Precision | Query p50 | Index, 4,641-file repo |
 |---|---:|---:|---:|---|
-| CseGraph (unreleased) | 0.90 | 1.000 | 0.06 s | 75 s, 1.8 GB |
+| CseGraph 2.2.0 | 0.90 | 1.000 | 0.06 s | 75 s, 1.8 GB |
 | [codegraph](https://github.com/colbymchenry/codegraph) 1.6.7 | 0.90 | 0.996 | 0.09 s | 33 s, 4.1 GB |
 | [CodeGraphContext](https://github.com/CodeGraphContext/CodeGraphContext) 0.6.13 | 0.83 | 0.985 | 10.8 s | over 60 min at 1,510 files |
 | [Graphify](https://github.com/Graphify-Labs/graphify) 0.9.125 | 0.69 | 0.968 | 0.39 s | 63 s, 1.9 GB |
