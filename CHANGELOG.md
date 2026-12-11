@@ -6,6 +6,20 @@ All notable changes to CseGraph are recorded here.
 
 ### Added
 
+- Go (`.go`) is indexed: types, functions, methods (named `Type.method`, generic receivers
+  reduced to the bare type), interface methods, and calls from function literals. `vendor/` and
+  `testdata/` are skipped. New runtime dependency: `tree-sitter-go`. Run `csegraph index` on a
+  Go repository to use it.
+- Go calls resolve from how they were written and from the receiver's written type: a bare call
+  reaches the same package only, `pkg.F()` follows the import and the module path in `go.mod`
+  (an external import reaches nothing), and `value.M()` reads the receiver's type from a
+  parameter, `var`, `x := T{}`, or a receiver field. Against go/types' type-resolved truth on six
+  repositories (1,800 targets) micro precision rose from 0.567 to 0.982 and recall moved from
+  0.953 to 0.909; for names that something else shares, precision rose from 0.291 to 0.941. See
+  `docs/benchmarks.md`.
+- `tools/benchmarks/go_ground_truth` (go/types) provides the name-based and type-resolved Go
+  truth, and `tools/generate_go_std_names.py` reads the standard library's method names.
+
 - Java (`.java`) is indexed: classes, interfaces, enums (including constant bodies), records,
   nested, inner and anonymous classes, methods, constructors (`Class.<init>`), and overloads as
   separate symbols. Class-level calls (field initializers, static blocks) stay with the class.

@@ -39,7 +39,7 @@ CseGraph is a local development tool. Its normal workflow:
 
 - Runs the MCP server over local stdio; it does not open an MCP network listener
 - Stores repository indexes in `.csegraph/index.db`
-- Reads Python, JavaScript, TypeScript, Rust, and Java source files from the selected
+- Reads Python, JavaScript, TypeScript, Rust, Java, and Go source files from the selected
   repository
 - Writes fresh indexes beside the active database before atomic replacement
 - May write repo-local `.scratch/csegraph/` helper paths when an explicit

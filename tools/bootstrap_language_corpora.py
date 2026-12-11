@@ -103,6 +103,44 @@ CORPORA: dict[str, tuple[Corpus, ...]] = {
             "Apache-2.0",
         ),
     ),
+    "go": (
+        Corpus(
+            "go_cobra",
+            "https://github.com/spf13/cobra.git",
+            "adbc8813901bba65827259daa8e22ff94ec1f30e",
+            "Apache-2.0",
+        ),
+        Corpus(
+            "go_testify",
+            "https://github.com/stretchr/testify.git",
+            "87a7b9d57689f6579db2da795ab8deeab29cb724",
+            "MIT",
+        ),
+        Corpus(
+            "go_fzf",
+            "https://github.com/junegunn/fzf.git",
+            "75bf7e10a37a1083bad048e520b61214652773a8",
+            "MIT",
+        ),
+        Corpus(
+            "go_gin",
+            "https://github.com/gin-gonic/gin.git",
+            "eb4d4b52e5a0cf794e915ac2a62f0b0e3c631fa8",
+            "MIT",
+        ),
+        Corpus(
+            "go_caddy",
+            "https://github.com/caddyserver/caddy.git",
+            "23ef0d17ecbf79da414e48e2918886d4d1356d34",
+            "Apache-2.0",
+        ),
+        Corpus(
+            "go_hugo",
+            "https://github.com/gohugoio/hugo.git",
+            "165d80eb578f80f71d88d12393d17895e259a52e",
+            "Apache-2.0",
+        ),
+    ),
 }
 
 

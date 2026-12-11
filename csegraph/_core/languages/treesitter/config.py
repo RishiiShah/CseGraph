@@ -55,6 +55,8 @@ class LanguageConfig:
     nested_classes: bool = False
     # Wrappers inside a class body whose children are members (Java's enum bodies).
     member_wrapper_types: FrozenSet[str] = frozenset()
+    # Declarations that hold class nodes as children (Go's `type ( A struct{}; B int )`).
+    class_wrapper_types: FrozenSet[str] = frozenset()
 
     heritage_type: str = ""
     heritage_clause_types: FrozenSet[str] = frozenset()

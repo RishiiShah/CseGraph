@@ -81,3 +81,5 @@ docs/superpowers/
 scripts/
 
 tools/benchmarks/rust_ground_truth/target/
+
+tools/benchmarks/go_ground_truth/bin/

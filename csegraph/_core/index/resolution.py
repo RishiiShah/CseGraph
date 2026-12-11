@@ -12,6 +12,7 @@ from typing import Dict, List, Mapping, Optional, Sequence
 
 from csegraph._core.index.lookups import _LazyModuleLookup
 from csegraph._core.index.repository import ProjectIndex
+from csegraph._core.languages.go_std_members import GO_STD_MEMBER_NAMES
 from csegraph._core.languages.java_std_members import JAVA_STD_MEMBER_NAMES
 from csegraph._core.languages.rust_std_members import RUST_STD_FUNCTIONS, RUST_STD_MEMBER_NAMES
 from csegraph._core.languages.types import ParsedFile, ParsedImport, ParsedReference, ParsedSymbol
@@ -311,6 +312,16 @@ def _resolve_call_target(
     references: Sequence[ParsedReference] = (),
     owner: str = "",
 ) -> _TargetResolution:
+    if current_file_id.endswith(".go") and any("form" in r.metadata for r in references):
+        return _resolve_go_call(
+            symbol,
+            references,
+            owner,
+            current_file_id,
+            symbol_by_name,
+            node_to_file_node,
+            node_kind_by_id,
+        )
     if current_file_id.endswith(".java") and any("form" in r.metadata for r in references):
         return _resolve_java_call(
             symbol,
@@ -386,6 +397,99 @@ def _resolve_call_target(
         return unique
     status = "ambiguous" if len(candidates) > 1 else "unresolved"
     return _TargetResolution(None, status, "unbound_name", tuple(candidates))
+
+
+def _go_dir(file_id: str) -> str:
+    """The package directory of a Go file, relative to the repository root."""
+    return file_id.removeprefix("file::").rpartition("/")[0]
+
+
+def _resolve_go_call(
+    name: str,
+    references: Sequence[ParsedReference],
+    owner: str,
+    current_file_id: str,
+    symbol_by_name: Mapping[str, Sequence[str]],
+    node_to_file_node: Mapping[str, str],
+    node_kind_by_id: Mapping[str, str],
+) -> _TargetResolution:
+    """Resolve a Go call from how it was written, not from its bare name.
+
+    ``f()`` reaches a function in the same package (directory). ``recv.M()`` on the method's own
+    receiver reaches that type's method. ``pkg.F()`` reaches a function in the package the
+    import names, and nothing when the import is outside the module (``fmt.Println``).
+    ``value.M()`` reads the receiver's written type (parameter, ``var``, ``x := T{}``, a field of
+    the receiver); a repository type gives its method, an external type gives none. With no
+    written type, a unique repository method is linked unless the standard library has an
+    exported method of that name.
+    """
+
+    def go(node_ids: Sequence[str]) -> List[str]:
+        return [n for n in node_ids if node_to_file_node.get(n, "").endswith(".go")]
+
+    current_dir = _go_dir(current_file_id)
+    named = sorted(set(go(symbol_by_name.get(name, []))))
+    functions = [n for n in named if node_kind_by_id.get(n) == "function"]
+    methods = [n for n in named if node_kind_by_id.get(n) == "method"]
+    in_std = name in GO_STD_MEMBER_NAMES
+
+    def in_type(type_name: str) -> List[str]:
+        hits = sorted(set(go(symbol_by_name.get(f"{type_name}.{name}", []))))
+        near = [n for n in hits if _go_dir(node_to_file_node.get(n, "")) == current_dir]
+        return near or hits
+
+    def is_repo_type(type_name: str) -> bool:
+        return any(node_kind_by_id.get(n) == "class" for n in symbol_by_name.get(type_name, []))
+
+    found: set[str] = set()
+    typed = False
+    for reference in references:
+        form = reference.metadata.get("form", "free")
+        if form == "path":
+            package_dir = reference.metadata.get("package_dir", "<external>")
+            if package_dir != "<external>":
+                chosen = [
+                    n for n in functions if _go_dir(node_to_file_node.get(n, "")) == package_dir
+                ]
+                if len(chosen) == 1:
+                    typed = True
+                    found.update(chosen)
+        elif form == "self":
+            hits = in_type(owner) if owner else []
+            if hits:
+                typed = True
+                found.update(hits if len(hits) == 1 else [])
+            else:  # a method promoted from an embedded type
+                near = [n for n in methods if _go_dir(node_to_file_node.get(n, "")) == current_dir]
+                if len(near) == 1 and not in_std:
+                    found.update(near)
+        elif form == "member":
+            receiver = reference.metadata.get("receiver_type", "")
+            if receiver:
+                base = receiver.rsplit(".", 1)[-1]
+                hits = in_type(base) if is_repo_type(base) else []
+                if hits:
+                    typed = True
+                    found.update(hits if len(hits) == 1 else [])
+                elif is_repo_type(base) and len(methods) == 1 and not in_std:
+                    found.update(methods)  # promoted through embedding
+                # an external or builtin type: not a repository method
+            elif not in_std and len(methods) == 1:
+                found.update(methods)
+        else:  # f(): the same package
+            chosen = [n for n in functions if _go_dir(node_to_file_node.get(n, "")) == current_dir]
+            if len(chosen) == 1:
+                typed = True
+                found.update(chosen)
+    if len(found) == 1:
+        target = next(iter(found))
+        same_file = node_to_file_node.get(target) == current_file_id
+        status = "resolved" if (typed or same_file) else "inferred"
+        strategy = "go_type_method" if typed else ("same_file" if same_file else "unique_name")
+        return _TargetResolution(target, status, strategy, (target,))
+    if len(found) > 1:
+        return _TargetResolution(None, "ambiguous", "go_call_form", tuple(sorted(found)))
+    return _TargetResolution(None, "unresolved", "go_call_form", ())
 
 
 def _resolve_java_call(
