@@ -15,7 +15,124 @@ tasks on pinned sandbox repositories, Python index and native index):
 Python answers three of the native refusals only because its symbol table omits
 methods; native refuses, by design, any name with more than one definition.
 
-## Comparison with other code-graph tools
+## Comparison with other code-graph tools (2.2.0)
+
+Measured 2026-12-12 on an Apple M4 (10 cores, 16 GB, macOS 27), one run per tool and
+repository, all four tools on the same pinned repositories. The 34 repositories are the 16
+from the earlier comparison (12 Python, 4 JavaScript and TypeScript) and the 18 Rust, Java,
+and Go corpora below (`tools/bootstrap_language_corpora.py`).
+
+| Tool | Version |
+|---|---|
+| CseGraph | 2.2.0 |
+| [codegraph](https://github.com/colbymchenry/codegraph) | 1.6.7 |
+| [CodeGraphContext](https://github.com/CodeGraphContext/CodeGraphContext) | 0.6.15 |
+| [Graphify](https://github.com/Graphify-Labs/graphify) | 0.9.129 (code only, no LLM) |
+
+Two measurements. **Name-based**: `tools/benchmarks/competitor_lookup.py`, with each tool asked
+by bare name for up to 150 uniquely named functions per repository, and the truth listing every
+file that calls that name (Python `ast`, the TypeScript compiler API, `syn`, `javac`,
+`go/types`). **Type-resolved**: `tools/benchmarks/semantic_lookup.py`, Rust, Java, and Go only,
+where a caller counts only if the compiler front end resolves the call to that definition
+(rust-analyzer, `javac`, `go/types`). That one detects false callers that share a name, and the
+name-based one cannot. CodeGraphContext was skipped above 1,400 files (pandas, django,
+transformers, guava): it stopped at 60 minutes on pandas in the earlier run, and it used up to
+4.5 GB below that size. Every tool gets its own fresh copy, an isolated `HOME`, and telemetry
+off. Results are not committed; rerun the commands at the end of this section.
+
+### Type-resolved caller lookup (Rust, Java, Go)
+
+Micro-averaged over targets whose definition the tool found. Targets are 1,800 per language
+(1,500 for CodeGraphContext on Java), all names that something else shares plus an even sample
+of the rest.
+
+| Tool | Rust precision / recall | Java precision / recall | Go precision / recall | All three: precision / recall | Targets with a false caller |
+|---|---:|---:|---:|---:|---:|
+| CseGraph | 0.878 / 0.881 | 0.966 / 0.875 | 0.982 / 0.909 | 0.941 / 0.891 | 2.3% |
+| codegraph | 0.874 / 0.898 | 0.965 / 0.923 | 0.986 / 0.989 | **0.943 / 0.943** | 2.4% |
+| CodeGraphContext | 0.732 / 0.606 | 0.934 / 0.769 | 0.808 / 0.378 | 0.816 / 0.554 | 3.8% |
+| Graphify | **0.938** / 0.469 | **0.977** / 0.914 | **0.992** / 0.715 | **0.974** / 0.687 | **1.4%** |
+
+codegraph and CseGraph are equally precise; codegraph finds more of the real callers (0.943
+against 0.891), mostly in Go (0.989 against 0.909) and Java (0.923 against 0.875). Graphify is
+the most precise and misses the most. On names that something else shares, the hard case,
+precision was CseGraph 0.693, codegraph 0.695, CodeGraphContext 0.437, and Graphify 0.703 for
+Rust; and 0.941, 0.965, 0.377, and 0.963 for Go.
+
+Where CseGraph misses Go callers that codegraph finds (162 caller files), 131 (81%) are names
+the Go standard library also defines (`Get`, `Done`, `Wait`, `New`). CseGraph does not link a
+call on a receiver whose type the source does not state, and codegraph evidently infers those
+types while keeping its precision. Inferring a receiver's type from a constructor or a
+function's return type is the clearest improvement this measurement points to.
+
+### Name-based caller lookup (all five languages)
+
+| Tool | Python (1,382) | JS and TS (429) | Rust (858) | Java (842) | Go (900) | All (4,411) | Precision, all |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| CseGraph | **0.953** | **0.870** | **0.912** | **0.940** | 0.946 | **0.933** | 0.998 |
+| codegraph | 0.931 | 0.795 | 0.867 | 0.912 | **0.959** | 0.907 | 0.996 |
+| CodeGraphContext | 0.874 | 0.697 | 0.699 | 0.859 | 0.478 | 0.721 | 0.988 |
+| Graphify | 0.695 | 0.658 | 0.630 | 0.893 | 0.775 | 0.733 | 0.984 |
+
+Caller recall, mean per lookup (lookups per language in parentheses; CodeGraphContext ran 3,869
+of the 4,411). Every tool's precision is 0.98 to 1.00 against this truth, so this table mostly
+measures recall. CseGraph leads on four of the five languages; codegraph leads on Go. Definition
+found: CseGraph 0.976, codegraph 0.968, CodeGraphContext 0.986, Graphify 0.951. Duplicate names
+reported as ambiguous instead of answered with one silent pick, on Rust, Java, and Go: CseGraph
+0.993, codegraph 0.922, CodeGraphContext 0.956, Graphify 0.944.
+
+Python caller recall by repository:
+
+| Repository (files) | CseGraph | codegraph | CodeGraphContext | Graphify |
+|---|---:|---:|---:|---:|
+| requests (37) | 0.98 | 0.98 | 0.99 | 0.91 |
+| click (76) | 0.95 | 0.96 | 0.83 | 0.59 |
+| flask (83) | 0.99 | 0.96 | 0.81 | 0.59 |
+| pytest (270) | 0.89 | 0.90 | 0.91 | 0.70 |
+| celery (416) | 0.96 | 0.84 | 0.77 | 0.62 |
+| fastapi (1,129) | 0.99 | 0.96 | 0.94 | 0.86 |
+| scikit-learn (1,015) | 0.96 | 0.93 | 0.90 | 0.58 |
+| pandas (1,510) | 0.95 | 0.92 | not run | 0.69 |
+| django (2,926) | 0.95 | 0.92 | not run | 0.69 |
+| transformers (4,641) | 0.94 | 0.96 | not run | 0.78 |
+
+### Speed and cost
+
+| Tool | Query p50 | Query p95 | Index transformers (4,641 files) | Index guava (3,234 files) | Index hugo (966 files) |
+|---|---:|---:|---|---|---|
+| CseGraph | **0.06 s** | **0.10 s** | 78 s, 1.9 GB peak, 1.9 GB on disk | 63 s, 629 MB, 872 MB | 7.1 s, 251 MB, 127 MB |
+| codegraph | 0.09 s | 0.11 s | **40 s**, 3.8 GB, 447 MB | **22 s**, 2.2 GB, 427 MB | **4.2 s**, 932 MB, 72 MB |
+| CodeGraphContext | 10.8 s | 11.4 s | not run | not run | 643 s, 4.5 GB, 133 MB |
+| Graphify | 0.30 to 0.81 s | 0.63 to 4.8 s | 58 s, **2.0 GB**, **414 MB** | 23 s, 814 MB, **350 MB** | 8.4 s, 306 MB, **57 MB** |
+
+Query latency per command, including process start (Graphify's slow tail is the repositories of
+1,000 files or more). CseGraph answers fastest; codegraph indexes large repositories about twice
+as fast; CseGraph's index is the largest on disk (median 2.1 times codegraph's over the 34
+repositories, and 1.8 to 7.1 times on the seven of 900 files or more). Peak memory while
+indexing was lowest for CseGraph on 18 of the 34 repositories and for Graphify on the other 16. The guava index time was 34 s in a quieter run on the same
+machine, so treat single index timings as ±50%.
+
+### What this does not show
+
+- One run per tool and repository; differences of a point or two are not significant.
+- Incremental updates, hostile input, and determinism were not rerun; the earlier results
+  below (2.1.1 and the earlier tool versions) still describe them.
+- Whether an agent finishes more tasks with any of these tools (see the agent pilot below).
+- [Serena](https://github.com/oraios/serena), which answers through real language servers, is
+  a different kind of tool and is not measured here.
+
+Rerun (paths to the competitors' executables):
+
+```bash
+python -m tools.benchmarks.semantic_lookup --language go --repos sandbox/go_cobra ... \
+  --codegraph PATH --codegraphcontext PATH --graphify PATH --cgc-max-files 1400
+python -m tools.benchmarks.competitor_lookup --per-repo 150 --cgc-max-files 1400 \
+  --codegraph PATH --codegraphcontext PATH --graphify PATH \
+  --repos sandbox/requests ... --js-repos ... --rust-repos ... --java-repos ... --go-repos ...
+```
+
+## Earlier comparison (2.1.1, 2026-12-03)
+
 
 Measured 2026-12-03 on an Apple M4 (10 cores, 16 GB, macOS 27) with two scripts,
 `tools/benchmarks/competitor_lookup.py` and `tools/benchmarks/competitor_ops.py`.

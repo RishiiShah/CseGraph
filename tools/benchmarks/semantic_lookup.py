@@ -21,6 +21,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -31,8 +32,11 @@ from typing import Any
 from tools.benchmarks.cochange_replay import _validate_benchmark_source
 from tools.benchmarks.competitor_lookup import (
     REPO_ROOT,
-    CseGraph,
+    TOOLS,
+    Answer,
     Runner,
+    Tool,
+    _answers,
     _fresh_copy,
     _rust_truth,
 )
@@ -153,11 +157,12 @@ def sample(targets: list[Target], per_repo: int) -> list[Target]:
 
 
 def evaluate(
-    tool: CseGraph, repo: Path, targets: list[Target], analysed: set[str] | None = None
+    answers: dict[str, Answer], targets: list[Target], analysed: set[str] | None = None
 ) -> list[dict[str, Any]]:
+    """Score one tool's answers for each target against the type-resolved truth."""
     rows = []
     for target in targets:
-        answer = tool.query(repo, target.name)
+        answer = answers.get(target.name) or Answer(None, None)
         found = set(answer.callers)
         # A caller in a file the truth never analysed (inactive cfg) cannot be judged.
         unverifiable = sorted(
@@ -183,6 +188,16 @@ def evaluate(
             }
         )
     return rows
+
+
+def _groups(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    exposed = [r for r in rows if r["exposed"]]
+    clean = [r for r in rows if not r["exposed"]]
+    return {
+        "all": summarize(rows) if rows else None,
+        "exposed": summarize(exposed) if exposed else None,
+        "clean": summarize(clean) if clean else None,
+    }
 
 
 def summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
@@ -212,6 +227,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--repos", nargs="+", required=True)
     parser.add_argument("--per-repo", type=int, default=300)
     parser.add_argument("--csegraph", default=str(Path(sys.executable).with_name("csegraph")))
+    parser.add_argument("--codegraph")
+    parser.add_argument("--codegraphcontext")
+    parser.add_argument("--graphify")
+    parser.add_argument(
+        "--cgc-max-files",
+        type=int,
+        default=1600,
+        help="skip CodeGraphContext above this many source files (memory use grows quickly)",
+    )
     parser.add_argument("--output", type=Path)
     args = parser.parse_args(argv)
     output = (
@@ -219,8 +243,13 @@ def main(argv: list[str] | None = None) -> int:
     )
     for rel in args.repos:
         _validate_benchmark_source(REPO_ROOT / rel)
-    report: dict[str, Any] = {"language": args.language, "per_repo": args.per_repo, "repos": {}}
-    all_rows: list[dict[str, Any]] = []
+    report: dict[str, Any] = {
+        "language": args.language,
+        "per_repo": args.per_repo,
+        "tools": {},
+        "repos": {},
+    }
+    rows_by_tool: dict[str, list[dict[str, Any]]] = {}
     with tempfile.TemporaryDirectory(prefix="semantic_lookup_") as tmp:
         work = Path(tmp)
         home = work / "home"
@@ -231,50 +260,72 @@ def main(argv: list[str] | None = None) -> int:
                 "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
                 "LANG": "en_US.UTF-8",
                 "COLUMNS": "100000",
-                # rustup needs the real toolchain location, not the throwaway HOME.
+                "CODEGRAPH_TELEMETRY": "0",
+                "DO_NOT_TRACK": "1",
+                # rustup and go need their real toolchain locations, not the throwaway HOME.
                 "RUSTUP_HOME": os.environ.get("RUSTUP_HOME", str(Path.home() / ".rustup")),
                 "CARGO_HOME": os.environ.get("CARGO_HOME", str(Path.home() / ".cargo")),
+                "GOPATH": os.environ.get("GOPATH", str(Path.home() / "go")),
+                "GOMODCACHE": os.environ.get("GOMODCACHE", str(Path.home() / "go" / "pkg" / "mod")),
             }
         )
-        tool = CseGraph(args.csegraph, runner)
+        tools: list[Tool] = [
+            TOOLS[key](getattr(args, key), runner)
+            for key in TOOLS
+            if getattr(args, key) and Path(getattr(args, key)).exists()
+        ]
+        for tool in tools:
+            report["tools"][tool.key] = tool.version()
+            rows_by_tool[tool.key] = []
         for rel in args.repos:
             source = REPO_ROOT / rel
-            copy = work / "copy" / source.name
-            _fresh_copy(source, copy)
+            truth_copy = work / "truth" / source.name
+            _fresh_copy(source, truth_copy)
             commit = subprocess.run(
                 ["git", "rev-parse", "--short", "HEAD"], cwd=source, capture_output=True, text=True
             ).stdout.strip()
-            targets, counts = ADAPTERS[args.language](copy, work)
+            targets, counts = ADAPTERS[args.language](truth_copy, work)
             analysed = counts.pop("analysed", None)
             counts["files_analysed_by_truth"] = len(analysed) if analysed is not None else None
             chosen = sample(targets, args.per_repo)
-            rc, err, seconds, _, _ = tool.index(copy)
-            if rc != 0:
-                report["repos"][source.name] = {"index_failed": err}
-                print(json.dumps({"repo": source.name, "index_failed": rc}), flush=True)
-                continue
-            rows = evaluate(tool, copy, chosen, analysed)
-            all_rows += rows
-            exposed = [r for r in rows if r["exposed"]]
-            clean = [r for r in rows if not r["exposed"]]
-            entry = {
+            files = int(counts.get("files_analysed_by_truth") or 0)
+            entry: dict[str, Any] = {
                 "commit": commit,
                 **counts,
                 "exposed_targets_available": sum(1 for t in targets if t.exposed),
-                "all": summarize(rows),
-                "exposed": summarize(exposed) if exposed else None,
-                "clean": summarize(clean) if clean else None,
-                "rows": rows,
+                "targets": len(chosen),
+                "tools": {},
             }
+            for tool in tools:
+                if tool.key == "codegraphcontext" and files > args.cgc_max_files:
+                    entry["tools"][tool.key] = {"skipped": f"{files} files > --cgc-max-files"}
+                    print(json.dumps({"repo": source.name, "tool": tool.key, "skipped": True}))
+                    continue
+                copy = work / tool.key / source.name
+                _fresh_copy(source, copy)
+                rc, err, seconds, _, _ = tool.index(copy)
+                if rc != 0:
+                    entry["tools"][tool.key] = {"index_failed": err}
+                    tool.cleanup()
+                    print(json.dumps({"repo": source.name, "tool": tool.key, "index_failed": rc}))
+                    continue
+                answers = _answers(tool, copy, [t.name for t in chosen])
+                rows = evaluate(answers, chosen, analysed)
+                tool.cleanup()
+                shutil.rmtree(copy, ignore_errors=True)
+                rows_by_tool[tool.key] += rows
+                entry["tools"][tool.key] = {
+                    "index_seconds": round(seconds, 2),
+                    **_groups(rows),
+                    "rows": rows,
+                }
+                print(
+                    json.dumps({"repo": source.name, "tool": tool.key, **_groups(rows)["all"]}),
+                    flush=True,
+                )
             report["repos"][source.name] = entry
-            print(json.dumps({"repo": source.name, **entry["all"]}), flush=True)
-    exposed_all = [r for r in all_rows if r["exposed"]]
-    clean_all = [r for r in all_rows if not r["exposed"]]
-    report["summary"] = {
-        "all": summarize(all_rows) if all_rows else None,
-        "exposed": summarize(exposed_all) if exposed_all else None,
-        "clean": summarize(clean_all) if clean_all else None,
-    }
+            shutil.rmtree(truth_copy, ignore_errors=True)
+    report["summary"] = {key: _groups(rows) for key, rows in rows_by_tool.items() if rows}
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(report["summary"], indent=2))
