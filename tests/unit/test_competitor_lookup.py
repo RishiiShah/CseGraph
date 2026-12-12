@@ -329,3 +329,30 @@ def test_javascript_ground_truth_skips_every_declaration_file(tmp_path: Path) ->
     truth = ground_truth(repo, per_repo=10, language="js")
     assert truth.files == 1
     assert [target.name for target in truth.targets] == ["realFunctionName"]
+
+
+def test_runner_peak_memory_counts_every_process_in_the_group(tmp_path: Path) -> None:
+    """`time` reports only the largest process; a tool with worker processes uses the sum."""
+    import os
+    import re
+    import sys
+
+    script = tmp_path / "workers.py"
+    script.write_text(
+        "import multiprocessing as m, time\n"
+        "def work(_):\n"
+        "    block = bytearray(60 * 2**20)\n"
+        "    time.sleep(1.5)\n"
+        "    return len(block)\n"
+        "if __name__ == '__main__':\n"
+        "    with m.Pool(3) as pool:\n"
+        "        print(sum(pool.map(work, range(3))))\n",
+        encoding="utf-8",
+    )
+    runner = Runner({"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(tmp_path)})
+    code, _, err, _, peak = runner.run([sys.executable, str(script)], tmp_path, 60)
+    assert code == 0
+    single = re.search(r"(\d+)\s+maximum resident", err)
+    if single:  # macOS `time -l`
+        assert peak > 2 * int(single.group(1))
+    assert peak >= 3 * 60 * 2**20

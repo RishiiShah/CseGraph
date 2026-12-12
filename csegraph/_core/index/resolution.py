@@ -19,6 +19,10 @@ from csegraph._core.languages.types import ParsedFile, ParsedImport, ParsedRefer
 from csegraph._core.text.compression import compact_json
 
 _EXTRACTED = "EXTRACTED"
+# Candidates stored per call occurrence. Readers act only on a single candidate and skip any
+# list of two or more, so two entries say everything a reader uses. The full list (hundreds of
+# ids for a name such as `fit`, repeated on every call) was 82% of the scikit-learn index.
+_STORED_CANDIDATES = 2
 _INFERRED = "INFERRED"
 _INFERRED_CONFIDENCE = 0.6
 # Member names shared by built-in Python and JavaScript types. A call such as
@@ -261,7 +265,7 @@ def _edge_occurrence(
         source_text,
         resolution.status,
         resolution.strategy,
-        compact_json(list(resolution.candidates)),
+        compact_json(list(resolution.candidates[:_STORED_CANDIDATES])),
     )
 
 

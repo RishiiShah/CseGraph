@@ -122,13 +122,14 @@ with ground truth from real compilers and parsers, never from a tool
 | CseGraph 2.2.0 | **0.933** | 0.941 | 0.891 | **0.06 s** | 78 s, 1.9 GB |
 | [codegraph](https://github.com/colbymchenry/codegraph) 1.6.7 | 0.907 | 0.943 | **0.943** | 0.09 s | **40 s**, 3.8 GB |
 | [CodeGraphContext](https://github.com/CodeGraphContext/CodeGraphContext) 0.6.15 | 0.721 | 0.816 | 0.554 | 10.8 s | not run (over 1,400 files) |
-| [Graphify](https://github.com/Graphify-Labs/graphify) 0.9.129 | 0.733 | **0.974** | 0.687 | 0.30 s | 58 s, 2.0 GB |
+| [Graphify](https://github.com/Graphify-Labs/graphify) 0.9.129 | 0.733 | **0.974** | 0.687 | 0.30 s | 58 s, 2.0 GB in its largest process (it runs one per CPU) |
 
 CseGraph finds the most callers by name in Python, JavaScript and TypeScript, Rust, and Java,
 and answers fastest. Against compiler-resolved truth it ties codegraph on precision, and
 codegraph finds more of the real callers, mostly in Go (0.989 against 0.909). Graphify is the
-most precise and finds the fewest. codegraph indexes large repositories about twice as fast,
-and CseGraph's index is the largest on disk. In a 45-run agent pilot every arm solved every
+most precise and finds the fewest. codegraph indexes large repositories about twice as fast
+because it parses and resolves on about four cores; CseGraph uses one and less CPU in total.
+CseGraph's index is the largest on disk. In a 45-run agent pilot every arm solved every
 task, so these results do not show that any tool helps an agent finish more work.
 
 ## Documentation
