@@ -2,6 +2,24 @@
 
 All notable changes to CseGraph are recorded here.
 
+## Unreleased
+
+### Changed
+
+- An ambiguous call stores two of its candidate definitions instead of all of them. The only
+  reader uses a call's candidates when there is exactly one and treats two or more as
+  ambiguous, so results do not change: edges, occurrences, and symbols hash identically. Each
+  `.fit()` call in scikit-learn had stored about 300 ids (up to 25 KB), and these lists were 82%
+  of the index. scikit-learn: index 721 to 308 MB, peak memory 881 to 422 MB, index time 15.9 to
+  12.8 s; django: 913 to 657 MB, 921 to 752 MB, 26.7 to 24.2 s; hugo (Go) unchanged. Run
+  `csegraph index` to shrink an existing index; an old index keeps working.
+
+### Fixed
+
+- The competitor benchmark's peak memory now counts every process of a tool, not only the
+  largest one. Graphify extracts in one process per CPU, so its published memory was a third to
+  a half of its total; `docs/benchmarks.md` is corrected.
+
 ## 2.2.0
 
 ### Upgrading from 2.1.1

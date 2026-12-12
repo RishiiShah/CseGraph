@@ -103,14 +103,75 @@ Python caller recall by repository:
 | CseGraph | **0.06 s** | **0.10 s** | 78 s, 1.9 GB peak, 1.9 GB on disk | 63 s, 629 MB, 872 MB | 7.1 s, 251 MB, 127 MB |
 | codegraph | 0.09 s | 0.11 s | **40 s**, 3.8 GB, 447 MB | **22 s**, 2.2 GB, 427 MB | **4.2 s**, 932 MB, 72 MB |
 | CodeGraphContext | 10.8 s | 11.4 s | not run | not run | 643 s, 4.5 GB, 133 MB |
-| Graphify | 0.30 to 0.81 s | 0.63 to 4.8 s | 58 s, **2.0 GB**, **414 MB** | 23 s, 814 MB, **350 MB** | 8.4 s, 306 MB, **57 MB** |
+| Graphify | 0.30 to 0.81 s | 0.63 to 4.8 s | 58 s, 2.0 GB\*, **414 MB** | 23 s, 814 MB\*, **350 MB** | 8.4 s, 306 MB\*, **57 MB** |
 
 Query latency per command, including process start (Graphify's slow tail is the repositories of
 1,000 files or more). CseGraph answers fastest; codegraph indexes large repositories about twice
 as fast; CseGraph's index is the largest on disk (median 2.1 times codegraph's over the 34
-repositories, and 1.8 to 7.1 times on the seven of 900 files or more). Peak memory while
-indexing was lowest for CseGraph on 18 of the 34 repositories and for Graphify on the other 16. The guava index time was 34 s in a quieter run on the same
-machine, so treat single index timings as ±50%.
+repositories, and 1.8 to 7.1 times on the seven of 900 files or more). The guava index time was
+34 s in a quieter run on the same machine, so treat single index timings as ±50%.
+
+\* Graphify's peak memory in this run is its largest single process. Graphify extracts in one
+worker process per CPU, and the benchmark took peak memory from `time -l`, which reports only
+the largest process. Sampling the whole process group every 50 ms
+(2026-12-12, same machine) gave:
+
+| Repository | CseGraph | codegraph | Graphify, all processes | Graphify, largest process | Graphify processes |
+|---|---:|---:|---:|---:|---:|
+| scikit-learn (1,015 `.py`) | **882 MB** | 1,568 MB | 898 MB | 412 MB | 12 |
+| django (2,926 `.py`) | **920 MB** | 2,095 MB | 1,079 MB | 637 MB | 12 |
+| hugo (966 `.go`) | **250 MB** | 1,038 MB | 954 MB | 297 MB | 12 |
+
+Counted across its processes, Graphify uses as much memory as CseGraph or more. The runner now
+records the larger of the group sample and `time`'s figure (`Runner.run`), so later runs
+compare like with like.
+
+### Why codegraph indexes faster
+
+`/usr/bin/time` on scikit-learn (1,015 files, 2026-12-12):
+
+| Tool | Wall | CPU (user + sys) | CPU ÷ wall |
+|---|---:|---:|---:|
+| CseGraph | 16.5 s | 16.0 s | 0.96 |
+| codegraph | 6.5 s | 26.3 s | 4.0 |
+| codegraph, `CODEGRAPH_PARSE_WORKERS=1` | 6.9 s | 22.8 s | 3.3 |
+| Graphify | 9.6 s | 42.4 s | 4.4 |
+
+codegraph spends more CPU than CseGraph (22.8 to 26.3 s against 16.0 s) and finishes sooner
+because it runs on about four cores: tree-sitter parsing in a pool of `cores − 1` worker
+threads (capped at 8, `dist/extraction/parse-pool`), call resolution in a second worker pool
+(`dist/resolution/resolver-pool`), a native Rust extraction kernel for JavaScript and
+TypeScript, and SQLite writes on the main thread. Limiting its parse pool to one worker still
+leaves 3.3 cores busy through resolution. CseGraph does every phase on one core.
+
+CseGraph's cold index of scikit-learn, by phase:
+
+| Phase | Time | Resident memory at the end |
+|---|---:|---:|
+| Discover and parse 1,019 files | 5.4 s | 170 MB |
+| Write symbols, edges, and call occurrences | 7.2 s | 791 MB |
+| Secondary indexes, file edges | 0.8 s | 873 MB |
+| `PRAGMA integrity_check` and `foreign_key_check` | 1.3 s | 873 MB |
+| `PRAGMA optimize` and close | 0.3 s | 856 MB |
+
+The write, not the parse, was most of the time and all of the memory growth. 82% of the
+index's payload (369 of 452 MB) was the `candidate_targets` column of `edge_occurrences`: every
+ambiguous call stored the full list of definitions of its name, so each of scikit-learn's
+44,102 ambiguous calls such as `.fit()` repeated a list of about 300 ids (up to 25 KB). The
+only reader acts on a single candidate and skips any list of two or more, so CseGraph now
+stores two (unreleased; see the changelog). With identical edges, occurrences, and symbols
+(checked by hashing every other column):
+
+| Repository | Index on disk | Peak memory | Index time |
+|---|---:|---:|---:|
+| scikit-learn | 721 → **308 MB** | 881 → **422 MB** | 15.9 → **12.8 s** |
+| django | 913 → **657 MB** | 921 → **752 MB** | 26.7 → **24.2 s** |
+| hugo | 129 → 129 MB | 250 → 249 MB | 7.1 → 7.2 s |
+
+Medians of two runs each. Sorting the occurrence rows by key before inserting would remove
+another 3 to 6% of the file (the hash key leaves pages about two-thirds full) and about a
+second on django, but it added 36 to 90 MB of peak memory, so it was not kept. Parsing in
+parallel, as codegraph does, is the remaining lever for index time.
 
 ### What this does not show
 
@@ -259,7 +320,8 @@ Cold index time, peak memory while indexing, and index size on disk.
 CseGraph is fastest up to a few hundred files and ties codegraph at pytest (270). Above 400
 files codegraph is faster on celery and on the four largest repositories (2.2 to 2.4 times
 faster on scikit-learn, django, and transformers); CseGraph wins fastapi. CseGraph uses 40 to
-52% of codegraph's memory, and Graphify uses less memory than either on the middle sizes.
+52% of codegraph's memory. (Graphify's figures in this table are its largest single process,
+not its total; see "Speed and cost" above.)
 CseGraph's index is the largest on disk: 2 to 7 times codegraph's and 4 to 10 times
 Graphify's for repositories of 1,000 files or more. CodeGraphContext was skipped above 1,600
 files to protect the 16 GB machine and stopped at 60 minutes on pandas. Its index command used

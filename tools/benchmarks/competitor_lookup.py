@@ -464,6 +464,11 @@ class Runner:
 
         A timeout returns code 124 and a memory-cap kill returns 137; both kill the process
         group.
+
+        Peak RSS is the larger of the process group's summed resident memory, sampled every
+        0.25 s, and `time`'s figure. `time` reports only the largest single process, so for a
+        tool that works in subprocesses (Graphify starts one per CPU) it understated the total
+        by half or more.
         """
         timer = _time_prefix()
         start = time.perf_counter()
@@ -480,14 +485,17 @@ class Runner:
         note = ""
         code: int | None = None
         out = err = ""
+        group_peak_mb = 0.0
         while code is None:
             try:
                 out, err = proc.communicate(timeout=0.25)
                 code = proc.returncode
             except subprocess.TimeoutExpired:
+                group_mb = _group_rss_mb(proc.pid)
+                group_peak_mb = max(group_peak_mb, group_mb)
                 if time.perf_counter() - start > timeout:
                     note, code = "timeout", 124
-                elif _group_rss_mb(proc.pid) > self.memory_cap_mb:
+                elif group_mb > self.memory_cap_mb:
                     note, code = f"memory cap {self.memory_cap_mb} MB exceeded", 137
                 if code is not None:
                     os.killpg(proc.pid, signal.SIGKILL)
@@ -495,7 +503,7 @@ class Runner:
         seconds = time.perf_counter() - start
         if note:
             err = f"{err}\nkilled: {note}"
-        return code, out, err, seconds, _peak_rss(err)
+        return code, out, err, seconds, max(_peak_rss(err), int(group_peak_mb * 2**20))
 
 
 def _group_rss_mb(pgid: int) -> float:
