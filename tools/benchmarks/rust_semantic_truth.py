@@ -39,13 +39,20 @@ class SemanticDef:
 def run_lsif(repo: Path, output: Path, timeout: int = 3600) -> None:
     """Write rust-analyzer's LSIF for `repo` (a copy: it may create a target directory)."""
     with output.open("wb") as handle:
-        subprocess.run(
+        proc = subprocess.run(
             ["rustup", "run", "stable", "rust-analyzer", "lsif", str(repo)],
             stdout=handle,
-            stderr=subprocess.DEVNULL,
-            check=True,
+            stderr=subprocess.PIPE,
+            check=False,
             timeout=timeout,
         )
+    if proc.returncode != 0:
+        lines = [
+            line
+            for line in proc.stderr.decode("utf-8", "replace").splitlines()
+            if "enclosing definition with no name" not in line
+        ]
+        raise RuntimeError(f"rust-analyzer lsif failed for {repo}: {' | '.join(lines[-6:])}")
 
 
 def _records(path: Path) -> Iterator[dict[str, Any]]:

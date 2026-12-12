@@ -112,22 +112,24 @@ See [architecture and contracts](docs/architecture.md) for fields, limits, and f
 
 ## How it compares
 
-Measured on 16 repositories (12 Python, 4 JavaScript and TypeScript), 1,811 caller lookups
-per tool, with ground truth from real parsers
-([docs/benchmarks.md](docs/benchmarks.md) has the method, every aspect, and the caveats):
+Measured on 34 pinned repositories in five languages (12 Python, 4 JavaScript and TypeScript, 6
+each Rust, Java, and Go) against the current releases of three other local code-graph tools,
+with ground truth from real compilers and parsers, never from a tool
+([docs/benchmarks.md](docs/benchmarks.md) has the method, every table, and the caveats).
 
-| Tool | Caller recall | Precision | Query p50 | Index, 4,641-file repo |
-|---|---:|---:|---:|---|
-| CseGraph 2.2.0 | 0.90 | 1.000 | 0.06 s | 75 s, 1.8 GB |
-| [codegraph](https://github.com/colbymchenry/codegraph) 1.6.7 | 0.90 | 0.996 | 0.09 s | 33 s, 4.1 GB |
-| [CodeGraphContext](https://github.com/CodeGraphContext/CodeGraphContext) 0.6.13 | 0.83 | 0.985 | 10.8 s | over 60 min at 1,510 files |
-| [Graphify](https://github.com/Graphify-Labs/graphify) 0.9.125 | 0.69 | 0.968 | 0.39 s | 63 s, 1.9 GB |
+| Tool | Callers found, 5 languages (4,411 lookups) | Precision, compiler-resolved (Rust, Java, Go) | Recall, compiler-resolved | Query p50 | Index, 4,641-file repo |
+|---|---:|---:|---:|---:|---|
+| CseGraph 2.2.0 | **0.933** | 0.941 | 0.891 | **0.06 s** | 78 s, 1.9 GB |
+| [codegraph](https://github.com/colbymchenry/codegraph) 1.6.7 | 0.907 | 0.943 | **0.943** | 0.09 s | **40 s**, 3.8 GB |
+| [CodeGraphContext](https://github.com/CodeGraphContext/CodeGraphContext) 0.6.15 | 0.721 | 0.816 | 0.554 | 10.8 s | not run (over 1,400 files) |
+| [Graphify](https://github.com/Graphify-Labs/graphify) 0.9.129 | 0.733 | **0.974** | 0.687 | 0.30 s | 58 s, 2.0 GB |
 
-CseGraph has the fastest queries, sub-second incremental updates, and no wrong callers. It
-ties codegraph on callers found overall (0.90 each; one run cannot separate them), is ahead
-on Python (0.95 against 0.93), and is behind on JavaScript and TypeScript (0.75 against
-0.80) and on finding the definition itself (0.93 against 0.97). In a 45-run agent pilot every arm solved every task, so these results do not
-show that any tool helps an agent finish more work.
+CseGraph finds the most callers by name in Python, JavaScript and TypeScript, Rust, and Java,
+and answers fastest. Against compiler-resolved truth it ties codegraph on precision, and
+codegraph finds more of the real callers, mostly in Go (0.989 against 0.909). Graphify is the
+most precise and finds the fewest. codegraph indexes large repositories about twice as fast,
+and CseGraph's index is the largest on disk. In a 45-run agent pilot every arm solved every
+task, so these results do not show that any tool helps an agent finish more work.
 
 ## Documentation
 

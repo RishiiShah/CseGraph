@@ -194,3 +194,29 @@ def test_go_truth_separates_a_std_method_from_a_repo_method(tmp_path: Path) -> N
     assert resolved[("Grow", "a.go")] == 1, "the recursive call is not counted"
     assert data["calls"]["Write"] == ["a.go"], "the name-based truth cannot tell them apart"
     assert data["analysed"] == ["a.go"]
+
+
+def test_evaluate_scores_any_tools_answers_and_sets_aside_unjudgeable_callers() -> None:
+    from tools.benchmarks.competitor_lookup import Answer
+    from tools.benchmarks.semantic_lookup import evaluate
+
+    targets = [
+        Target("run", "a.rs", 1, frozenset({"b.rs"}), frozenset({"b.rs"}), frozenset({"c.rs"})),
+        Target("lock", "a.rs", 5, frozenset(), frozenset({"d.rs"})),
+    ]
+    answers = {
+        "run": Answer("a.rs", 1, {"b.rs", "c.rs", "z.rs"}),
+        "lock": Answer("a.rs", 5, {"d.rs"}),
+    }
+    rows = {
+        row["name"]: row
+        for row in evaluate(answers, targets, analysed={"a.rs", "b.rs", "c.rs", "d.rs"})
+    }
+    assert rows["run"]["true_positive"] == 1
+    assert rows["run"]["unverifiable"] == ["c.rs", "z.rs"], (
+        "an unresolved call and an unanalysed file"
+    )
+    assert rows["run"]["false_links"] == []
+    assert rows["lock"]["false_links"] == ["d.rs"], "a name match the type checker rejects"
+    missing = evaluate({}, targets[:1])
+    assert missing[0]["definition_ok"] is False, "a tool with no answer finds nothing"
