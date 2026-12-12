@@ -61,8 +61,7 @@ Rust; and 0.941, 0.965, 0.377, and 0.963 for Go.
 
 Where CseGraph misses Go callers that codegraph finds (162 caller files), 131 (81%) are names
 the Go standard library also defines (`Get`, `Done`, `Wait`, `New`). CseGraph does not link a
-call on a receiver whose type the source does not state, and codegraph evidently infers those
-types while keeping its precision. Inferring a receiver's type from a constructor or a
+call on a receiver whose type the source does not state. Inferring a receiver's type from a constructor or a
 function's return type is the clearest improvement this measurement points to.
 
 ### Name-based caller lookup (all five languages)
@@ -126,7 +125,7 @@ Counted across its processes, Graphify uses as much memory as CseGraph or more. 
 records the larger of the group sample and `time`'s figure (`Runner.run`), so later runs
 compare like with like.
 
-### Why codegraph indexes faster
+### CPU use during indexing
 
 `/usr/bin/time` on scikit-learn (1,015 files, 2026-12-12):
 
@@ -134,15 +133,10 @@ compare like with like.
 |---|---:|---:|---:|
 | CseGraph | 16.5 s | 16.0 s | 0.96 |
 | codegraph | 6.5 s | 26.3 s | 4.0 |
-| codegraph, `CODEGRAPH_PARSE_WORKERS=1` | 6.9 s | 22.8 s | 3.3 |
 | Graphify | 9.6 s | 42.4 s | 4.4 |
 
-codegraph spends more CPU than CseGraph (22.8 to 26.3 s against 16.0 s) and finishes sooner
-because it runs on about four cores: tree-sitter parsing in a pool of `cores − 1` worker
-threads (capped at 8, `dist/extraction/parse-pool`), call resolution in a second worker pool
-(`dist/resolution/resolver-pool`), a native Rust extraction kernel for JavaScript and
-TypeScript, and SQLite writes on the main thread. Limiting its parse pool to one worker still
-leaves 3.3 cores busy through resolution. CseGraph does every phase on one core.
+codegraph uses about four cores (CPU ÷ wall 4.0) and finishes sooner, at 26.3 s of CPU against
+CseGraph's 16.0 s. CseGraph uses about one core (0.96) and runs every phase on it.
 
 CseGraph's cold index of scikit-learn, by phase:
 
@@ -171,7 +165,7 @@ stores two (unreleased; see the changelog). With identical edges, occurrences, a
 Medians of two runs each. Sorting the occurrence rows by key before inserting would remove
 another 3 to 6% of the file (the hash key leaves pages about two-thirds full) and about a
 second on django, but it added 36 to 90 MB of peak memory, so it was not kept. Parsing in
-parallel, as codegraph does, is the remaining lever for index time.
+parallel is the remaining lever for index time.
 
 ### What this does not show
 
