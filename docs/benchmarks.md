@@ -167,6 +167,30 @@ another 3 to 6% of the file (the hash key leaves pages about two-thirds full) an
 second on django, but it added 36 to 90 MB of peak memory, so it was not kept. Parsing in
 parallel is the remaining lever for index time.
 
+### After the comparison: Go receiver types (unreleased)
+
+The Go gap to codegraph was mostly receivers whose type the source states indirectly. Of the
+Go callers codegraph found and CseGraph missed, classified by how the receiver was declared:
+`x := f()` 33%, a package-level `var` 25%, a parameter of another package's type 16%,
+`x := v.(*T)` 11%. 27% of all Go misses were not resolution at all: `graph` keeps 200 edges,
+and edges between the target's neighbours sorted ahead of the target's own callers.
+
+CseGraph now takes the receiver's type from `x := f()` and `x := pkg.F()` (the function's
+declared result type, read from the stored signature so a refresh agrees with a full index),
+from `x := v.(*T)` and `x, ok := v.(*T)`, from `var x = ...`, and from a package-level `var` in
+the same file; and `graph` keeps the queried node's own edges first when it truncates.
+Compiler-resolved truth, same 1,800 Go targets:
+
+| | Precision | Recall | Recall, names something else shares |
+|---|---:|---:|---:|
+| CseGraph 2.2.0 | 0.982 | 0.909 | 0.797 |
+| CseGraph after | **0.984** | **0.944** | **0.880** |
+| codegraph 1.6.7 | 0.986 | 0.989 | 0.993 |
+
+Rust and Java are unchanged to the third decimal; name-based Python, JavaScript, and
+TypeScript are identical; name-based Go recall per repository rose by up to 2.2 points (gin
+0.936 to 0.958) with precision unchanged except caddy (0.993 to 0.992).
+
 ### What this does not show
 
 - One run per tool and repository; differences of a point or two are not significant.
@@ -790,8 +814,10 @@ What the resolver does, each rule backed by a false link measured above:
   repositories).
 - **One platform.** Files excluded by build constraints on macOS arm64 are not in the truth, but
   CseGraph indexes them.
-- **Not handled**: the type of a call's result (`x := f(); x.M()` is linked by name), method
-  values, dot imports, generic type parameters' methods, modules that import each other
-  through `replace`, and cgo.
+- **Not handled**: the result type of a method call (`x := a.B(); x.M()`), a package-level
+  `var` declared in another file of the package, methods promoted from an embedded struct,
+  method values, dot imports, generic type parameters' methods, modules that import each other
+  through `replace`, and cgo. A plain function call's result type (`x := NewT()`,
+  `x := pkg.NewT()`) is resolved since the change below.
 - **Cost of the truth**: type-checking dependencies from source took 4.7 GB for hugo.
 - **One run per repository.** The sample of non-colliding names is evenly spaced, not random.

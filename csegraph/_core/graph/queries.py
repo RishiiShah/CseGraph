@@ -87,6 +87,7 @@ class GraphQueryService:
                 relation_filter,
                 tier_filter,
                 limit=_MAX_GRAPH_EDGES + 1,
+                anchor=target,
             )
             if len(selected_edges) > _MAX_GRAPH_EDGES:
                 truncated = True
@@ -274,7 +275,11 @@ def _edges_within(
     confidence_tiers: Sequence[str],
     *,
     limit: int,
+    anchor: str = "",
 ) -> List[Dict[str, Any]]:
+    """Edges among ``entity_ids``. Edges that touch ``anchor`` (the queried node) come first, so
+    when the result is cut at the edge limit the node's own callers and callees are kept and
+    edges between its neighbours are dropped."""
     if not entity_ids:
         return []
     placeholders = ",".join("?" for _ in entity_ids)
@@ -289,10 +294,10 @@ def _edges_within(
         SELECT source, target, relation, confidence, confidence_tier
         FROM edges
         WHERE {" AND ".join(where)}
-        ORDER BY source, relation, target
+        ORDER BY CASE WHEN source = ? OR target = ? THEN 0 ELSE 1 END, source, relation, target
         LIMIT ?
         """,
-        [*entity_ids, *entity_ids, *filter_params, limit],
+        [*entity_ids, *entity_ids, *filter_params, anchor, anchor, limit],
     )
     return [dict(row) for row in rows]
 

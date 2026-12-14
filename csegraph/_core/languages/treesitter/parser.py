@@ -323,11 +323,87 @@ def _go_type_name(node: Optional[Node], imports: Dict[str, str]) -> str:
     return ""
 
 
+def _go_package_dir(import_path: str) -> str:
+    """The repository directory of an import inside this module, else ``<external>``."""
+    module = _GO_MODULE.get()
+    if module is None:
+        return "<external>"
+    module_path, module_dir = module
+    if import_path != module_path and not import_path.startswith(module_path + "/"):
+        return "<external>"
+    inner = import_path[len(module_path) :].strip("/")
+    return "/".join(part for part in (module_dir, inner) if part)
+
+
+def _go_value_type(value: Optional[Node], imports: Dict[str, str]) -> str:
+    """The type of an initializer when the source states it.
+
+    ``T{...}`` and ``&T{...}`` give ``T``; ``v.(*T)`` gives ``T``. A call gives a marker the
+    resolver turns into the called function's declared result type:
+    ``call:.|New`` for ``New()`` in the same package and ``call:<dir>|New`` for ``pkg.New()``
+    when ``pkg`` is a package of this module. Anything else, including method calls, gives "".
+    """
+    if value is not None and value.type == "unary_expression":
+        value = value.child_by_field_name("operand")
+    if value is None:
+        return ""
+    if value.type == "composite_literal":
+        return _go_type_name(value.child_by_field_name("type"), imports)
+    if value.type == "type_assertion_expression":
+        return _go_type_name(value.child_by_field_name("type"), imports)
+    if value.type == "call_expression":
+        function = value.child_by_field_name("function")
+        if function is not None and function.type == "identifier":
+            return f"call:.|{_node_text(function)}"
+        if function is not None and function.type == "selector_expression":
+            operand = function.child_by_field_name("operand")
+            field = function.child_by_field_name("field")
+            if operand is not None and field is not None and operand.type == "identifier":
+                package = _node_text(operand)
+                if package in imports:
+                    directory = _go_package_dir(imports[package])
+                    if directory != "<external>":
+                        return f"call:{directory}|{_node_text(field)}"
+    return ""
+
+
+def _go_spec_type(spec: Node, name: str, imports: Dict[str, str]) -> Optional[str]:
+    """For a ``var`` spec that declares ``name``: its written type, else its value's type.
+    None when the spec does not declare ``name``."""
+    names = [_node_text(c) for c in spec.children if c.type == "identifier"]
+    if name not in names:
+        return None
+    written = _go_type_name(spec.child_by_field_name("type"), imports)
+    if written:
+        return written
+    values = spec.child_by_field_name("value")
+    if values is None:
+        return ""
+    items = [c for c in values.children if c.is_named]
+    position = names.index(name)
+    return _go_value_type(items[position], imports) if position < len(items) else ""
+
+
+def _go_var_type(declaration: Node, name: str, imports: Dict[str, str]) -> Optional[str]:
+    for spec in declaration.children:
+        specs = [spec] if spec.type == "var_spec" else spec.children
+        for inner in specs:
+            if inner.type == "var_spec":
+                found = _go_spec_type(inner, name, imports)
+                if found is not None:
+                    return found
+    return None
+
+
 def _go_declared_type(call: Node, name: str, imports: Dict[str, str]) -> str:
-    """The written type of variable ``name`` at ``call``: a parameter, a ``var`` declaration, or
-    ``name := T{...}`` / ``&T{...}`` earlier in an enclosing block."""
+    """The type of variable ``name`` at ``call`` when the source states it: a parameter, a
+    ``var`` with a type or a typed initializer, ``name := T{...}``, ``name := v.(*T)``,
+    ``name := f()`` (resolved later from ``f``'s result type), or a package-level ``var`` in
+    this file."""
     scope = call.parent
+    root = call
     while scope is not None:
+        root = scope
         if scope.type in {"function_declaration", "method_declaration", "func_literal"}:
             parameters = scope.child_by_field_name("parameters")
             for declaration in parameters.children if parameters is not None else []:
@@ -344,16 +420,9 @@ def _go_declared_type(call: Node, name: str, imports: Dict[str, str]) -> str:
                 if statement.start_byte >= call.start_byte:
                     continue
                 if statement.type == "var_declaration":
-                    for spec in statement.children:
-                        specs = [spec] if spec.type == "var_spec" else spec.children
-                        for inner in specs:
-                            if inner.type != "var_spec":
-                                continue
-                            names = [
-                                _node_text(c) for c in inner.children if c.type == "identifier"
-                            ]
-                            if name in names:
-                                return _go_type_name(inner.child_by_field_name("type"), imports)
+                    found = _go_var_type(statement, name, imports)
+                    if found is not None:
+                        return found
                 elif statement.type == "short_var_declaration":
                     left = statement.child_by_field_name("left")
                     right = statement.child_by_field_name("right")
@@ -362,13 +431,20 @@ def _go_declared_type(call: Node, name: str, imports: Dict[str, str]) -> str:
                     names = [_node_text(c) for c in left.children if c.type == "identifier"]
                     if name not in names:
                         continue
-                    value = next((c for c in right.children if c.is_named), None)
-                    if value is not None and value.type == "unary_expression":
-                        value = value.child_by_field_name("operand")
-                    if value is not None and value.type == "composite_literal":
-                        return _go_type_name(value.child_by_field_name("type"), imports)
+                    values = [c for c in right.children if c.is_named]
+                    position = names.index(name)
+                    if len(values) == len(names):
+                        return _go_value_type(values[position], imports)
+                    # `x, err := f()` and `x, ok := v.(*T)`: the first name takes the first result.
+                    if position == 0 and len(values) == 1:
+                        return _go_value_type(values[0], imports)
                     return ""
         scope = scope.parent
+    for declaration in root.children:
+        if declaration.type == "var_declaration":
+            found = _go_var_type(declaration, name, imports)
+            if found is not None:
+                return found
     return ""
 
 
@@ -412,15 +488,11 @@ def _go_call_form(node: Node, function: Node) -> Dict[str, str]:
         if receiver_name and text == receiver_name:
             return {"form": "self"}
         if text in imports:
-            module = _GO_MODULE.get()
-            package_dir = "<external>"
-            if module is not None:
-                module_path, module_dir = module
-                import_path = imports[text]
-                if import_path == module_path or import_path.startswith(module_path + "/"):
-                    inner = import_path[len(module_path) :].strip("/")
-                    package_dir = "/".join(part for part in (module_dir, inner) if part)
-            return {"form": "path", "qualifier": text, "package_dir": package_dir}
+            return {
+                "form": "path",
+                "qualifier": text,
+                "package_dir": _go_package_dir(imports[text]),
+            }
         declared = _go_declared_type(node, text, imports)
         return {"form": "member", "receiver_type": declared} if declared else {"form": "member"}
     if operand.type == "selector_expression" and receiver_name:

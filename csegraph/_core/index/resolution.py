@@ -8,7 +8,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 from hashlib import blake2b
 from pathlib import Path
-from typing import Dict, List, Mapping, Optional, Sequence
+from typing import Any, Dict, List, Mapping, Optional, Sequence
 
 from csegraph._core.index.lookups import _LazyModuleLookup
 from csegraph._core.index.repository import ProjectIndex
@@ -315,6 +315,7 @@ def _resolve_call_target(
     bindings_by_local: Dict[str, List[_ImportBinding]],
     references: Sequence[ParsedReference] = (),
     owner: str = "",
+    signatures: Optional[Any] = None,
 ) -> _TargetResolution:
     if current_file_id.endswith(".go") and any("form" in r.metadata for r in references):
         return _resolve_go_call(
@@ -325,6 +326,7 @@ def _resolve_call_target(
             symbol_by_name,
             node_to_file_node,
             node_kind_by_id,
+            signatures,
         )
     if current_file_id.endswith(".java") and any("form" in r.metadata for r in references):
         return _resolve_java_call(
@@ -408,6 +410,74 @@ def _go_dir(file_id: str) -> str:
     return file_id.removeprefix("file::").rpartition("/")[0]
 
 
+def _go_result_type_of(signature: str) -> str:
+    """The first result type named in a Go function signature line, without ``*`` or package:
+    ``Pool`` for ``func NewPool(n int) *Pool`` and for ``func New() (*pkg.Pool, error)``."""
+    text = signature.strip()
+    if not text.startswith("func"):
+        return ""
+    position = len("func")
+    groups = 0
+    depth = 0
+    # Skip the receiver (methods), the type parameters, and the parameter list.
+    index = position
+    while index < len(text):
+        char = text[index]
+        if char in "([":
+            depth += 1
+        elif char in ")]":
+            depth -= 1
+            if depth == 0 and char == ")":
+                groups += 1
+                rest = text[index + 1 :].strip()
+                name_follows = bool(re.match(r"[A-Za-z_]\w*\s*[\[(]", rest))
+                if not name_follows:
+                    break
+        index += 1
+    else:
+        return ""
+    # The stored signature of a one-line function also holds its body: cut at the brace.
+    result = re.split(r"\s*\{", text[index + 1 :], maxsplit=1)[0].strip()
+    if result.startswith("("):
+        result = result[1:].split(",", 1)[0].strip().rstrip(")")
+        parts = result.split()
+        result = parts[-1] if parts else ""
+    result = result.lstrip("*").strip()
+    result = re.sub(r"\[.*", "", result)
+    match = re.fullmatch(r"(?:[A-Za-z_]\w*\.)?([A-Za-z_]\w*)", result)
+    return match.group(1) if match else ""
+
+
+def _go_call_result_type(
+    marker: str,
+    current_dir: str,
+    symbol_by_name: Mapping[str, Sequence[str]],
+    node_to_file_node: Mapping[str, str],
+    node_kind_by_id: Mapping[str, str],
+    signatures: Optional[Any] = None,
+) -> str:
+    """The declared result type of the function named by ``call:<dir>|<name>``.
+
+    ``<dir>`` is ``.`` for a function in the caller's package. The function must be unique in
+    that package. Its signature comes from ``signatures`` (the stored symbol rows), so a full
+    index and a refresh agree.
+    """
+    if signatures is None:
+        return ""
+    directory, _, function = marker[len("call:") :].partition("|")
+    if directory == ".":
+        directory = current_dir
+    candidates = [
+        node_id
+        for node_id in symbol_by_name.get(function, [])
+        if node_kind_by_id.get(node_id) == "function"
+        and _go_dir(node_to_file_node.get(node_id, "")) == directory
+    ]
+    if len(candidates) != 1:
+        return ""
+    return _go_result_type_of(str(signatures.get(candidates[0], "")))
+
+
 def _resolve_go_call(
     name: str,
     references: Sequence[ParsedReference],
@@ -416,6 +486,7 @@ def _resolve_go_call(
     symbol_by_name: Mapping[str, Sequence[str]],
     node_to_file_node: Mapping[str, str],
     node_kind_by_id: Mapping[str, str],
+    signatures: Optional[Any] = None,
 ) -> _TargetResolution:
     """Resolve a Go call from how it was written, not from its bare name.
 
@@ -469,6 +540,20 @@ def _resolve_go_call(
                     found.update(near)
         elif form == "member":
             receiver = reference.metadata.get("receiver_type", "")
+            if receiver.startswith("call:"):
+                receiver = _go_call_result_type(
+                    receiver,
+                    current_dir,
+                    symbol_by_name,
+                    node_to_file_node,
+                    node_kind_by_id,
+                    signatures,
+                )
+                if not receiver:
+                    # The result type is unknown: fall back to the untyped rule.
+                    if not in_std and len(methods) == 1:
+                        found.update(methods)
+                    continue
             if receiver:
                 base = receiver.rsplit(".", 1)[-1]
                 hits = in_type(base) if is_repo_type(base) else []
