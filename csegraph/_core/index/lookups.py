@@ -9,6 +9,26 @@ from csegraph._core.index.repository import ProjectIndex
 _DefaultT = TypeVar("_DefaultT")
 
 
+class _SignatureLookup:
+    """Stored signature of a symbol, read from the index being written.
+
+    Symbols are inserted before call edges are resolved, so the same lookup serves a full index
+    and a refresh, where the callee may live in a file that was not re-parsed.
+    """
+
+    def __init__(self, index: ProjectIndex) -> None:
+        self.index = index
+        self._cache: Dict[str, str] = {}
+
+    def get(self, node_id: str, default: str = "") -> str:
+        if node_id not in self._cache:
+            row = self.index.conn.execute(
+                "SELECT signature FROM symbols WHERE id = ?", (node_id,)
+            ).fetchone()
+            self._cache[node_id] = str(row["signature"] or "") if row else ""
+        return self._cache[node_id] or default
+
+
 class _LazySymbolLookup(dict[str, List[str]]):
     def __init__(
         self,

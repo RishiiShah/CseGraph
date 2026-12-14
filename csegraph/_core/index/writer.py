@@ -10,7 +10,7 @@ from typing import Dict, List, Optional, Sequence
 
 from csegraph._core.core.ids import file_node_id
 from csegraph._core.index.ingestion import _file_summary, _symbol_summary
-from csegraph._core.index.lookups import _LazySymbolLookup
+from csegraph._core.index.lookups import _LazySymbolLookup, _SignatureLookup
 from csegraph._core.index.repository import ProjectIndex
 from csegraph._core.index.resolution import (
     _edge,
@@ -38,6 +38,7 @@ class _WriteBatch:
     symbol_by_name: Dict[str, List[str]] = field(default_factory=lambda: defaultdict(list))
     node_to_file_node: Dict[str, str] = field(default_factory=dict)
     node_kind_by_id: Dict[str, str] = field(default_factory=dict)
+    signatures: Optional[_SignatureLookup] = None
 
 
 def _resolve_cross_file_methods(index: ProjectIndex) -> None:
@@ -83,7 +84,7 @@ def _write_parsed_files(
     del repo_root
     _validate_parsed_languages(parsed_files)
     now = time.time()
-    batch = _WriteBatch()
+    batch = _WriteBatch(signatures=_SignatureLookup(index))
 
     _insert_file_nodes(index, parsed_files, now, batch)
     _load_symbol_lookup(index, batch)
@@ -422,6 +423,7 @@ def _insert_edges(
                         bindings_by_local,
                         references if relation == "calls" else (),
                         symbol.name.split(".")[0] if symbol.kind == "method" else "",
+                        signatures=batch.signatures,
                     )
                     if relation == "calls":
                         call_resolutions[name] = resolution
@@ -489,6 +491,7 @@ def _insert_edges(
                 batch.node_kind_by_id,
                 bindings_by_local,
                 references,
+                signatures=batch.signatures,
             )
             if resolution.target:
                 edge_rows.append(

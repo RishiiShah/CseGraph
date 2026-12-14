@@ -6,6 +6,14 @@ All notable changes to CseGraph are recorded here.
 
 ### Changed
 
+- Go method calls on a receiver whose type the source states indirectly reach the right method:
+  `x := NewT()` and `x := pkg.NewT()` (from the function's declared result type), `x := v.(*T)`
+  and `x, ok := v.(*T)`, `var x = ...`, and a package-level `var` in the same file. Against
+  go/types on six repositories recall rose from 0.909 to 0.944 and precision from 0.982 to
+  0.984; on names something else shares recall rose from 0.797 to 0.880. Run `csegraph index`
+  to pick up the new edges.
+- When `graph` truncates a neighbourhood at its edge limit it keeps the queried node's own edges
+  first; edges between its neighbours used to sort ahead and push out real callers.
 - An ambiguous call stores two of its candidate definitions instead of all of them. The only
   reader uses a call's candidates when there is exactly one and treats two or more as
   ambiguous, so results do not change: edges, occurrences, and symbols hash identically. Each

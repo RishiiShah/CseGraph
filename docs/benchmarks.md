@@ -61,8 +61,7 @@ Rust; and 0.941, 0.965, 0.377, and 0.963 for Go.
 
 Where CseGraph misses Go callers that codegraph finds (162 caller files), 131 (81%) are names
 the Go standard library also defines (`Get`, `Done`, `Wait`, `New`). CseGraph does not link a
-call on a receiver whose type the source does not state, and codegraph evidently infers those
-types while keeping its precision. Inferring a receiver's type from a constructor or a
+call on a receiver whose type the source does not state. Inferring a receiver's type from a constructor or a
 function's return type is the clearest improvement this measurement points to.
 
 ### Name-based caller lookup (all five languages)
@@ -126,7 +125,7 @@ Counted across its processes, Graphify uses as much memory as CseGraph or more. 
 records the larger of the group sample and `time`'s figure (`Runner.run`), so later runs
 compare like with like.
 
-### Why codegraph indexes faster
+### CPU use during indexing
 
 `/usr/bin/time` on scikit-learn (1,015 files, 2026-12-12):
 
@@ -134,15 +133,10 @@ compare like with like.
 |---|---:|---:|---:|
 | CseGraph | 16.5 s | 16.0 s | 0.96 |
 | codegraph | 6.5 s | 26.3 s | 4.0 |
-| codegraph, `CODEGRAPH_PARSE_WORKERS=1` | 6.9 s | 22.8 s | 3.3 |
 | Graphify | 9.6 s | 42.4 s | 4.4 |
 
-codegraph spends more CPU than CseGraph (22.8 to 26.3 s against 16.0 s) and finishes sooner
-because it runs on about four cores: tree-sitter parsing in a pool of `cores − 1` worker
-threads (capped at 8, `dist/extraction/parse-pool`), call resolution in a second worker pool
-(`dist/resolution/resolver-pool`), a native Rust extraction kernel for JavaScript and
-TypeScript, and SQLite writes on the main thread. Limiting its parse pool to one worker still
-leaves 3.3 cores busy through resolution. CseGraph does every phase on one core.
+codegraph uses about four cores (CPU ÷ wall 4.0) and finishes sooner, at 26.3 s of CPU against
+CseGraph's 16.0 s. CseGraph uses about one core (0.96) and runs every phase on it.
 
 CseGraph's cold index of scikit-learn, by phase:
 
@@ -171,7 +165,31 @@ stores two (unreleased; see the changelog). With identical edges, occurrences, a
 Medians of two runs each. Sorting the occurrence rows by key before inserting would remove
 another 3 to 6% of the file (the hash key leaves pages about two-thirds full) and about a
 second on django, but it added 36 to 90 MB of peak memory, so it was not kept. Parsing in
-parallel, as codegraph does, is the remaining lever for index time.
+parallel is the remaining lever for index time.
+
+### After the comparison: Go receiver types (unreleased)
+
+The Go gap to codegraph was mostly receivers whose type the source states indirectly. Of the
+Go callers codegraph found and CseGraph missed, classified by how the receiver was declared:
+`x := f()` 33%, a package-level `var` 25%, a parameter of another package's type 16%,
+`x := v.(*T)` 11%. 27% of all Go misses were not resolution at all: `graph` keeps 200 edges,
+and edges between the target's neighbours sorted ahead of the target's own callers.
+
+CseGraph now takes the receiver's type from `x := f()` and `x := pkg.F()` (the function's
+declared result type, read from the stored signature so a refresh agrees with a full index),
+from `x := v.(*T)` and `x, ok := v.(*T)`, from `var x = ...`, and from a package-level `var` in
+the same file; and `graph` keeps the queried node's own edges first when it truncates.
+Compiler-resolved truth, same 1,800 Go targets:
+
+| | Precision | Recall | Recall, names something else shares |
+|---|---:|---:|---:|
+| CseGraph 2.2.0 | 0.982 | 0.909 | 0.797 |
+| CseGraph after | **0.984** | **0.944** | **0.880** |
+| codegraph 1.6.7 | 0.986 | 0.989 | 0.993 |
+
+Rust and Java are unchanged to the third decimal; name-based Python, JavaScript, and
+TypeScript are identical; name-based Go recall per repository rose by up to 2.2 points (gin
+0.936 to 0.958) with precision unchanged except caddy (0.993 to 0.992).
 
 ### What this does not show
 
@@ -796,8 +814,10 @@ What the resolver does, each rule backed by a false link measured above:
   repositories).
 - **One platform.** Files excluded by build constraints on macOS arm64 are not in the truth, but
   CseGraph indexes them.
-- **Not handled**: the type of a call's result (`x := f(); x.M()` is linked by name), method
-  values, dot imports, generic type parameters' methods, modules that import each other
-  through `replace`, and cgo.
+- **Not handled**: the result type of a method call (`x := a.B(); x.M()`), a package-level
+  `var` declared in another file of the package, methods promoted from an embedded struct,
+  method values, dot imports, generic type parameters' methods, modules that import each other
+  through `replace`, and cgo. A plain function call's result type (`x := NewT()`,
+  `x := pkg.NewT()`) is resolved since the change below.
 - **Cost of the truth**: type-checking dependencies from source took 4.7 GB for hugo.
 - **One run per repository.** The sample of non-colliding names is evenly spaced, not random.
