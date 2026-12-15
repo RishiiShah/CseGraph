@@ -4,6 +4,15 @@ All notable changes to CseGraph are recorded here.
 
 ## Unreleased
 
+### Changed
+
+- `csegraph install --platform claude-code` sets `alwaysLoad: true` on the `.mcp.json` entry,
+  so Claude Code loads the CseGraph tool schemas at start. Without it, the agent spent a
+  `ToolSearch` call loading them in 31 of 36 measured runs; with it, in 0 of 36, and the agent
+  used CseGraph in 35 of 36 runs instead of 31 (`tools/benchmarks/agent_adoption.py`, Haiku
+  and Sonnet, `docs/benchmarks.md`). Context tokens per run did not fall. Run
+  `csegraph install --platform claude-code` again to update an existing entry.
+
 ### Fixed
 
 - `refresh` no longer loses `tested_by` and `decorates` edges. These edges are created while

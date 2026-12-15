@@ -205,6 +205,7 @@ def test_auto_install_writes_repo_local_configs_for_all_supported_clients(tmp_pa
         "type": "stdio",
         "command": command,
         "args": _serve_args(repo, "claude-code"),
+        "alwaysLoad": True,
     }
     assert _read_json(repo / ".cursor" / "mcp.json")["mcpServers"]["csegraph"] == {
         "type": "stdio",

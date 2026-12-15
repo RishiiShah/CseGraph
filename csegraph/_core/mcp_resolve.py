@@ -76,6 +76,10 @@ def build_mcp_server_entry(
         entry = {"type": "stdio", **entry}
     else:
         entry["type"] = "stdio"
+    if platform == "claude-code":
+        # Claude Code defers MCP tool schemas unless the server asks to load them; agents then
+        # spend a ToolSearch call before the first csegraph call (docs/benchmarks.md).
+        entry["alwaysLoad"] = True
     return entry
 
 

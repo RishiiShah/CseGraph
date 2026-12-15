@@ -166,3 +166,13 @@ def test_posix_user_install_bin_dir_resolves_script(tmp_path: Path, monkeypatch)
 
     assert entry["command"] == str(cli.resolve())
     assert entry["args"] == ["serve", "--repo", str((tmp_path / "repo").resolve())]
+
+
+@pytest.mark.parametrize(("platform", "always_load"), [("claude-code", True), ("cursor", None)])
+def test_only_claude_code_entry_asks_to_load_tools_at_start(
+    tmp_path: Path, platform: str, always_load: bool | None
+) -> None:
+    repo = tmp_path / "repo"
+    _write_host_venv_cli(repo)
+    entry = build_mcp_server_entry(repo, platform=platform)
+    assert entry.get("alwaysLoad") is always_load
