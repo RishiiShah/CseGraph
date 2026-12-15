@@ -12,31 +12,29 @@ from csegraph._core.text.compression import (
 )
 
 
-def test_terse_prose_drops_filler_but_keeps_identifiers():
-    assert (
-        terse_prose("The target symbol does not fit the current budget.")
-        == "target symbol does not fit current budget."
-    )
-    assert terse_prose("Inspect `Cache.invalidate` and app/cache.py.") == (
-        "Inspect `Cache.invalidate` and app/cache.py."
-    )
-
-
-def test_terse_prose_preserves_quoted_paths_and_arrows():
-    text = "No path: 'greet' ↛ 'unused'."
-    assert terse_prose(text) == text
-
-
-def test_internal_compaction_is_aggressive_but_keeps_symbols():
-    assert compact_internal("Module app.py defines a, b, c.") == "Module app.py defines a, b, c"
-    assert compact_internal("The function is just a simple wrapper") == (
-        "function a simple wrapper"
-    )
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (
+            "The target symbol does not fit the current budget.",
+            "target symbol does not fit current budget.",
+        ),
+        (
+            "Inspect `Cache.invalidate` and app/cache.py.",
+            "Inspect `Cache.invalidate` and app/cache.py.",
+        ),
+        ("No path: 'greet' ↛ 'unused'.", "No path: 'greet' ↛ 'unused'."),
+    ],
+)
+def test_terse_prose_drops_filler_but_keeps_identifiers_paths_and_arrows(text, expected):
+    assert terse_prose(text) == expected
 
 
 @pytest.mark.parametrize(
     ("text", "expected"),
     [
+        ("Module app.py defines a, b, c.", "Module app.py defines a, b, c"),
+        ("The function is just a simple wrapper", "function a simple wrapper"),
         ("Returns true or false for the user.", "Returns true or false user"),
         ("Reads the cache and the disk.", "Reads cache and disk"),
         ("It is not valid without a token.", "It not valid without a token"),

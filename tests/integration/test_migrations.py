@@ -119,115 +119,71 @@ def test_index_replaces_old_database_with_valid_current_schema(tmp_path: Path):
     assert not list(db.parent.glob(f".{db.name}.*.building*"))
 
 
-def test_v12_lexical_documents_triggers_keep_fts_in_sync(tmp_path: Path):
+LEXICAL_TRIGGERS = {"lexical_documents_ai", "lexical_documents_ad", "lexical_documents_au"}
+_INSERT_DOCUMENT = (
+    "INSERT INTO lexical_documents(node_id, name, path, signature, docstring, summary, source)"
+    " VALUES(?, ?, 'app.py', '', '', '', '')"
+)
+
+
+def _matches(index: ProjectIndex, term: str) -> list[str]:
+    rows = index.conn.execute(
+        "SELECT node_id FROM lexical_index WHERE lexical_index MATCH ?", (term,)
+    )
+    return [row["node_id"] for row in rows]
+
+
+def _lexical_triggers(index: ProjectIndex) -> set[str]:
+    rows = index.conn.execute(
+        "SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'lexical_documents'"
+    )
+    return {row["name"] for row in rows}
+
+
+def _index_names(index: ProjectIndex) -> set[str]:
+    rows = index.conn.execute(
+        "SELECT name FROM sqlite_master WHERE type = 'index' AND name GLOB 'idx_*'"
+    )
+    return {str(row["name"]) for row in rows}
+
+
+def test_lexical_documents_triggers_keep_fts_in_sync(tmp_path: Path):
     assert SCHEMA_VERSION == "csegraph-sqlite-v13"
     assert SCHEMA_USER_VERSION == 13
-    db = tmp_path / "index.db"
-    index = ProjectIndex(db)
+    index = ProjectIndex(tmp_path / "index.db")
     try:
         index.initialize_schema()
-        index.conn.execute(
-            """
-            INSERT INTO lexical_documents(
-                node_id, name, path, signature, docstring, summary, source
-            ) VALUES(?, ?, ?, ?, ?, ?, ?)
-            """,
-            ("symbol:alpha", "alpha", "app.py", "", "", "", ""),
-        )
+        index.conn.execute(_INSERT_DOCUMENT, ("symbol:alpha", "alpha"))
         index.conn.commit()
+        assert _matches(index, "alpha") == ["symbol:alpha"]
 
-        inserted = index.conn.execute(
-            """
-            SELECT node_id FROM lexical_index
-            WHERE lexical_index MATCH 'alpha'
-            """
-        ).fetchall()
         index.conn.execute(
             "UPDATE lexical_documents SET name = 'beta' WHERE node_id = 'symbol:alpha'"
         )
         index.conn.commit()
-        stale = index.conn.execute(
-            "SELECT node_id FROM lexical_index WHERE lexical_index MATCH 'alpha'"
-        ).fetchall()
-        updated = index.conn.execute(
-            "SELECT node_id FROM lexical_index WHERE lexical_index MATCH 'beta'"
-        ).fetchall()
+        assert _matches(index, "alpha") == []
+        assert _matches(index, "beta") == ["symbol:alpha"]
+
         index.conn.execute("DELETE FROM lexical_documents WHERE node_id = 'symbol:alpha'")
         index.conn.commit()
-        deleted = index.conn.execute(
-            "SELECT node_id FROM lexical_index WHERE lexical_index MATCH 'beta'"
-        ).fetchall()
-        triggers = {
-            row["name"]
-            for row in index.conn.execute(
-                """
-                SELECT name FROM sqlite_master
-                WHERE type = 'trigger' AND tbl_name = 'lexical_documents'
-                """
-            )
-        }
+        assert _matches(index, "beta") == []
+        assert _lexical_triggers(index) == LEXICAL_TRIGGERS
     finally:
         index.close()
-
-    assert [row["node_id"] for row in inserted] == ["symbol:alpha"]
-    assert stale == []
-    assert [row["node_id"] for row in updated] == ["symbol:alpha"]
-    assert deleted == []
-    assert triggers == {
-        "lexical_documents_ai",
-        "lexical_documents_ad",
-        "lexical_documents_au",
-    }
 
 
 def test_bulk_lexical_build_rebuilds_fts_and_restores_triggers(tmp_path: Path):
-    db = tmp_path / "index.db"
-    index = ProjectIndex(db)
+    index = ProjectIndex(tmp_path / "index.db")
     try:
         index.initialize_schema()
         index.begin_bulk_lexical_write()
-        index.conn.execute(
-            """
-            INSERT INTO lexical_documents(
-                node_id, name, path, signature, docstring, summary, source
-            ) VALUES(?, ?, ?, ?, ?, ?, ?)
-            """,
-            ("symbol:bulk", "bulk_target", "app.py", "", "", "", ""),
-        )
-        before_rebuild = index.conn.execute(
-            """
-            SELECT node_id FROM lexical_index
-            WHERE lexical_index MATCH 'bulk_target'
-            """
-        ).fetchall()
-
+        index.conn.execute(_INSERT_DOCUMENT, ("symbol:bulk", "bulk_target"))
+        assert _matches(index, "bulk_target") == []
         index.finish_bulk_lexical_write()
-
-        after_rebuild = index.conn.execute(
-            """
-            SELECT node_id FROM lexical_index
-            WHERE lexical_index MATCH 'bulk_target'
-            """
-        ).fetchall()
-        triggers = {
-            row["name"]
-            for row in index.conn.execute(
-                """
-                SELECT name FROM sqlite_master
-                WHERE type = 'trigger' AND tbl_name = 'lexical_documents'
-                """
-            )
-        }
+        assert _matches(index, "bulk_target") == ["symbol:bulk"]
+        assert _lexical_triggers(index) == LEXICAL_TRIGGERS
     finally:
         index.close()
-
-    assert before_rebuild == []
-    assert [row["node_id"] for row in after_rebuild] == ["symbol:bulk"]
-    assert triggers == {
-        "lexical_documents_ai",
-        "lexical_documents_ad",
-        "lexical_documents_au",
-    }
 
 
 def test_v12_foreign_key_deletes_use_occurrence_indexes(tmp_path: Path):
@@ -259,44 +215,16 @@ def test_v12_foreign_key_deletes_use_occurrence_indexes(tmp_path: Path):
 
 
 def test_bulk_build_defers_and_restores_secondary_indexes(tmp_path: Path):
-    db = tmp_path / "index.db"
-    index = ProjectIndex(db)
+    index = ProjectIndex(tmp_path / "index.db")
     try:
         index.initialize_schema()
-        expected = {
-            str(row["name"])
-            for row in index.conn.execute(
-                """
-                SELECT name FROM sqlite_master
-                WHERE type = 'index' AND name GLOB 'idx_*'
-                """
-            )
-        }
-
+        expected = _index_names(index)
         index.begin_bulk_secondary_index_write()
-
-        deferred = {
-            str(row["name"])
-            for row in index.conn.execute(
-                """
-                SELECT name FROM sqlite_master
-                WHERE type = 'index' AND name GLOB 'idx_*'
-                """
-            )
-        }
+        deferred = _index_names(index)
         index.finish_bulk_secondary_index_write()
-        restored = {
-            str(row["name"])
-            for row in index.conn.execute(
-                """
-                SELECT name FROM sqlite_master
-                WHERE type = 'index' AND name GLOB 'idx_*'
-                """
-            )
-        }
+        restored = _index_names(index)
     finally:
         index.close()
-
     assert expected
     assert deferred == set()
     assert restored == expected
@@ -320,44 +248,24 @@ def test_disposable_build_restores_durable_pragmas_before_publish(tmp_path: Path
         index.close()
 
 
-def test_failed_durable_finalization_preserves_old_database(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize("failing_step", ["finalization", "write"])
+def test_failed_rebuild_preserves_old_database(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failing_step: str
 ):
     repo = _repo(tmp_path)
     db = repo / ".csegraph" / "index.db"
     db.parent.mkdir()
     before = _old_index(db)
 
-    def fail_finalization(_index: ProjectIndex) -> None:
-        raise RuntimeError("injected durability failure")
+    def fail(*_args, **_kwargs):
+        raise RuntimeError("injected failure")
 
-    monkeypatch.setattr(
-        ProjectIndex,
-        "finish_disposable_build",
-        fail_finalization,
-        raising=False,
-    )
+    if failing_step == "finalization":
+        monkeypatch.setattr(ProjectIndex, "finish_disposable_build", fail, raising=False)
+    else:
+        monkeypatch.setattr("csegraph._core.index.writer._write_parsed_files", fail)
 
-    with pytest.raises(RuntimeError, match="injected durability failure"):
-        IndexService(db).index(repo)
-
-    assert db.read_bytes() == before
-    assert not list(db.parent.glob(f".{db.name}.*.building*"))
-
-
-def test_failed_rebuild_preserves_old_database(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    repo = _repo(tmp_path)
-    db = repo / ".csegraph" / "index.db"
-    db.parent.mkdir()
-    before = _old_index(db)
-
-    def fail_write(*_args, **_kwargs):
-        raise RuntimeError("injected rebuild failure")
-
-    monkeypatch.setattr("csegraph._core.index.writer._write_parsed_files", fail_write)
-
-    with pytest.raises(RuntimeError, match="injected rebuild failure"):
+    with pytest.raises(RuntimeError, match="injected failure"):
         IndexService(db).index(repo)
 
     assert db.read_bytes() == before

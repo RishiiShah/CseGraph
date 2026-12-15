@@ -139,7 +139,7 @@ csegraph/
     languages/                # Parser registry and Tree-sitter grammars
     retrieval/                # Adaptive context, freshness, and budgeting
     server/                   # MCP server and tool handlers
-    mcp_install.py            # Coding-agent configuration installer
+    mcp_install/              # Coding-agent configuration installer
     status.py                 # Index health and freshness reporting
 csegraph-vscode/              # VS Code extension
 docs/                         # Architecture, benchmarks, and text standards

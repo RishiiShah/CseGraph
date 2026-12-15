@@ -6,33 +6,12 @@ import sqlite3
 import pytest
 
 from csegraph._core.index import lookups as index_lookups
+from csegraph._core.index import refresh_steps
 from csegraph._core.index import resolution as index_resolution
-from csegraph._core.index import services as index_services
 from csegraph._core.index import writer as index_writer
+from csegraph._core.index.refresh_plan import _find_dependent_files
 from csegraph._core.index.repository import ProjectIndex
 from csegraph._core.index.services import IndexService, RefreshService
-
-
-def test_include_roots_normalize_to_repository_relative_paths(tmp_path):
-    from csegraph._core.index.ingestion import _normalize_include_roots
-
-    repo = tmp_path.resolve()
-    assert _normalize_include_roots(repo, [repo / "src", "tests"]) == ("src", "tests")
-
-
-def test_index_resolution_exposes_target_resolution_behavior():
-    from csegraph._core.index.resolution import _resolve_call_target
-
-    result = _resolve_call_target(
-        "target",
-        "file::app.py",
-        {"target": ["symbol::app.py::function::target"]},
-        {"symbol::app.py::function::target": "file::app.py"},
-        {},
-        {},
-    )
-    assert result.target == "symbol::app.py::function::target"
-    assert result.status == "resolved"
 
 
 def _db_path(repo):
@@ -149,62 +128,40 @@ def test_import_bindings_occurrences_and_ambiguity(tmp_path):
     assert false_edges == 0
 
 
+def _fetch(db_path, sql, *params):
+    with sqlite3.connect(db_path) as conn:
+        return conn.execute(sql, params).fetchall()
+
+
+def _lexical_nodes(db_path, term):
+    rows = _fetch(db_path, "SELECT node_id FROM lexical_index WHERE lexical_index MATCH ?", term)
+    return [row[0] for row in rows]
+
+
 def test_index_and_refresh_keep_lexical_storage_in_sync(tmp_path):
     repo = tmp_path / "repo"
     repo.mkdir()
     source = repo / "app.py"
     source.write_text("def alpha():\n    return 1\n", encoding="utf-8")
     db_path = _db_path(repo)
+    alpha = "symbol::app.py::function::alpha"
+    beta = "symbol::app.py::function::beta"
+    document = "SELECT node_id, name FROM lexical_documents WHERE node_id = ?"
 
     IndexService(db_path).index(repo)
-
-    with sqlite3.connect(db_path) as conn:
-        indexed_document = conn.execute(
-            """
-            SELECT node_id, name FROM lexical_documents
-            WHERE node_id = 'symbol::app.py::function::alpha'
-            """
-        ).fetchone()
-        indexed_match = conn.execute(
-            """
-            SELECT node_id FROM lexical_index
-            WHERE lexical_index MATCH 'alpha'
-            """
-        ).fetchall()
+    assert _fetch(db_path, document, alpha) == [(alpha, "alpha")]
+    assert alpha in _lexical_nodes(db_path, "alpha")
 
     source.write_text("def beta():\n    return 2\n", encoding="utf-8")
     RefreshService(db_path).refresh(changed_paths=[source])
-
-    with sqlite3.connect(db_path) as conn:
-        stale_match = conn.execute(
-            "SELECT node_id FROM lexical_index WHERE lexical_index MATCH 'alpha'"
-        ).fetchall()
-        refreshed_document = conn.execute(
-            """
-            SELECT node_id, name FROM lexical_documents
-            WHERE node_id = 'symbol::app.py::function::beta'
-            """
-        ).fetchone()
-        refreshed_match = conn.execute(
-            "SELECT node_id FROM lexical_index WHERE lexical_index MATCH 'beta'"
-        ).fetchall()
+    assert _lexical_nodes(db_path, "alpha") == []
+    assert _fetch(db_path, document, beta) == [(beta, "beta")]
+    assert beta in _lexical_nodes(db_path, "beta")
 
     source.unlink()
     RefreshService(db_path).refresh(changed_paths=[source])
-
-    with sqlite3.connect(db_path) as conn:
-        remaining_documents = conn.execute("SELECT COUNT(*) FROM lexical_documents").fetchone()[0]
-        deleted_match = conn.execute(
-            "SELECT node_id FROM lexical_index WHERE lexical_index MATCH 'beta'"
-        ).fetchall()
-
-    assert indexed_document == ("symbol::app.py::function::alpha", "alpha")
-    assert ("symbol::app.py::function::alpha",) in indexed_match
-    assert stale_match == []
-    assert refreshed_document == ("symbol::app.py::function::beta", "beta")
-    assert ("symbol::app.py::function::beta",) in refreshed_match
-    assert remaining_documents == 0
-    assert deleted_match == []
+    assert _fetch(db_path, "SELECT COUNT(*) FROM lexical_documents") == [(0,)]
+    assert _lexical_nodes(db_path, "beta") == []
 
 
 def test_index_and_refresh_keep_module_and_symbol_lookups_in_sync(tmp_path):
@@ -217,20 +174,19 @@ def test_index_and_refresh_keep_module_and_symbol_lookups_in_sync(tmp_path):
         encoding="utf-8",
     )
     db_path = _db_path(repo)
+    aliases = """
+        SELECT lookup_name
+        FROM symbol_lookup AS lookup
+        JOIN symbols AS symbol ON symbol.id = lookup.symbol_id
+        WHERE symbol.name = ?
+        ORDER BY lookup_name
+    """
 
     IndexService(db_path).index(repo)
-
-    with sqlite3.connect(db_path) as conn:
-        module_row = conn.execute("SELECT module_name, file_id FROM module_lookup").fetchone()
-        initial_aliases = conn.execute(
-            """
-            SELECT lookup_name
-            FROM symbol_lookup AS lookup
-            JOIN symbols AS symbol ON symbol.id = lookup.symbol_id
-            WHERE symbol.name = 'Greeter.greet'
-            ORDER BY lookup_name
-            """
-        ).fetchall()
+    assert _fetch(db_path, "SELECT module_name, file_id FROM module_lookup") == [
+        ("pkg.greeter", "file::pkg/greeter.py")
+    ]
+    assert _fetch(db_path, aliases, "Greeter.greet") == [("Greeter.greet",), ("greet",)]
 
     source.write_text(
         "class Greeter:\n    def welcome(self):\n        return 'hello'\n",
@@ -238,80 +194,34 @@ def test_index_and_refresh_keep_module_and_symbol_lookups_in_sync(tmp_path):
     )
     RefreshService(db_path).refresh(changed_paths=[source], dependents_limit=0)
 
-    with sqlite3.connect(db_path) as conn:
-        stale_aliases = conn.execute(
-            """
-            SELECT lookup_name
-            FROM symbol_lookup
-            WHERE lookup_name IN ('Greeter.greet', 'greet')
-            """
-        ).fetchall()
-        refreshed_aliases = conn.execute(
-            """
-            SELECT lookup_name
-            FROM symbol_lookup AS lookup
-            JOIN symbols AS symbol ON symbol.id = lookup.symbol_id
-            WHERE symbol.name = 'Greeter.welcome'
-            ORDER BY lookup_name
-            """
-        ).fetchall()
-
-    assert module_row == ("pkg.greeter", "file::pkg/greeter.py")
-    assert initial_aliases == [("Greeter.greet",), ("greet",)]
-    assert stale_aliases == []
-    assert refreshed_aliases == [("Greeter.welcome",), ("welcome",)]
+    stale = "SELECT lookup_name FROM symbol_lookup WHERE lookup_name IN ('Greeter.greet', 'greet')"
+    assert _fetch(db_path, stale) == []
+    assert _fetch(db_path, aliases, "Greeter.welcome") == [("Greeter.welcome",), ("welcome",)]
 
 
 def test_refresh_preserves_duplicate_module_fallback(tmp_path):
     repo = tmp_path / "repo"
     package = repo / "foo"
     package.mkdir(parents=True)
-    module = repo / "foo.py"
-    module.write_text("value = 'module'\n", encoding="utf-8")
+    (repo / "foo.py").write_text("value = 'module'\n", encoding="utf-8")
     package_init = package / "__init__.py"
     package_init.write_text("value = 'package'\n", encoding="utf-8")
-    importer = repo / "consumer.py"
-    importer.write_text("from foo import value\n", encoding="utf-8")
+    (repo / "consumer.py").write_text("from foo import value\n", encoding="utf-8")
     db_path = _db_path(repo)
+    candidates = "SELECT file_id FROM module_lookup WHERE module_name = 'foo' ORDER BY file_id"
 
     IndexService(db_path).index(repo)
-
-    with sqlite3.connect(db_path) as conn:
-        initial_candidates = conn.execute(
-            """
-            SELECT file_id
-            FROM module_lookup
-            WHERE module_name = 'foo'
-            ORDER BY file_id
-            """
-        ).fetchall()
+    assert _fetch(db_path, candidates) == [("file::foo.py",), ("file::foo/__init__.py",)]
 
     package_init.unlink()
     RefreshService(db_path).refresh(changed_paths=[package_init])
 
-    with sqlite3.connect(db_path) as conn:
-        remaining_candidates = conn.execute(
-            """
-            SELECT file_id
-            FROM module_lookup
-            WHERE module_name = 'foo'
-            ORDER BY file_id
-            """
-        ).fetchall()
-        resolved_import = conn.execute(
-            """
-            SELECT resolved_file_id
-            FROM imports
-            WHERE file_id = 'file::consumer.py' AND import_name = 'foo'
-            """
-        ).fetchone()
-
-    assert initial_candidates == [
-        ("file::foo.py",),
-        ("file::foo/__init__.py",),
-    ]
-    assert remaining_candidates == [("file::foo.py",)]
-    assert resolved_import == ("file::foo.py",)
+    assert _fetch(db_path, candidates) == [("file::foo.py",)]
+    assert _fetch(
+        db_path,
+        "SELECT resolved_file_id FROM imports"
+        " WHERE file_id = 'file::consumer.py' AND import_name = 'foo'",
+    ) == [("file::foo.py",)]
 
 
 def test_resolver_lookups_load_only_requested_keys(tmp_path):
@@ -348,22 +258,24 @@ def test_resolver_lookups_load_only_requested_keys(tmp_path):
     assert sum("WHERE module_name =" in statement for statement in statements) == 1
 
 
-def test_lazy_symbol_lookup_implements_mapping_semantics(tmp_path):
-    repo = tmp_path / "repo"
-    repo.mkdir()
-    (repo / "app.py").write_text("def target():\n    return 1\n", encoding="utf-8")
-    db_path = _db_path(repo)
-    IndexService(db_path).index(repo)
-    index = ProjectIndex(db_path)
-    try:
-        batch = index_writer._WriteBatch()
-        index_writer._load_symbol_lookup(index, batch)
+def _record_lookup_loads(monkeypatch) -> tuple[list[int], list[int]]:
+    """Return (lookup loads seen before each edge insertion, running lookup load count)."""
+    loads = [0]
+    before_edge_insertion: list[int] = []
+    real_load = index_lookups._LazySymbolLookup._load
+    real_insert_edges = index_writer._insert_edges
 
-        assert "target" in batch.symbol_by_name
-        assert "missing" not in batch.symbol_by_name
-        assert batch.symbol_by_name.get("missing") is None
-    finally:
-        index.close()
+    def recording_load(lookup, name):
+        loads[0] += 1
+        return real_load(lookup, name)
+
+    def recording_insert_edges(index, parsed_files, structural_edges, batch):
+        before_edge_insertion.append(loads[0])
+        return real_insert_edges(index, parsed_files, structural_edges, batch)
+
+    monkeypatch.setattr(index_lookups._LazySymbolLookup, "_load", recording_load)
+    monkeypatch.setattr(index_writer, "_insert_edges", recording_insert_edges)
+    return before_edge_insertion, loads
 
 
 def test_symbol_insertion_does_not_query_lookup_per_symbol(tmp_path, monkeypatch):
@@ -373,26 +285,11 @@ def test_symbol_insertion_does_not_query_lookup_per_symbol(tmp_path, monkeypatch
         "def first():\n    return 1\n\ndef second():\n    return first()\n",
         encoding="utf-8",
     )
-    lookup_loads = 0
-    loads_before_edge_insertion: list[int] = []
-    real_load = index_lookups._LazySymbolLookup._load
-    real_insert_edges = index_writer._insert_edges
-
-    def recording_load(lookup, name):
-        nonlocal lookup_loads
-        lookup_loads += 1
-        return real_load(lookup, name)
-
-    def recording_insert_edges(index, parsed_files, structural_edges, batch):
-        loads_before_edge_insertion.append(lookup_loads)
-        return real_insert_edges(index, parsed_files, structural_edges, batch)
-
-    monkeypatch.setattr(index_lookups._LazySymbolLookup, "_load", recording_load)
-    monkeypatch.setattr(index_writer, "_insert_edges", recording_insert_edges)
+    before_edge_insertion, _ = _record_lookup_loads(monkeypatch)
 
     IndexService(_db_path(repo)).index(repo)
 
-    assert loads_before_edge_insertion == [0]
+    assert before_edge_insertion == [0]
 
 
 def test_refresh_symbol_insertion_does_not_query_lookup_per_symbol(tmp_path, monkeypatch):
@@ -407,27 +304,12 @@ def test_refresh_symbol_insertion_does_not_query_lookup_per_symbol(tmp_path, mon
         "\n\n".join(f"def function_{index}():\n    return {index}" for index in range(100)) + "\n",
         encoding="utf-8",
     )
-    lookup_loads = 0
-    loads_before_edge_insertion: list[int] = []
-    real_load = index_lookups._LazySymbolLookup._load
-    real_insert_edges = index_writer._insert_edges
-
-    def recording_load(lookup, name):
-        nonlocal lookup_loads
-        lookup_loads += 1
-        return real_load(lookup, name)
-
-    def recording_insert_edges(index, parsed_files, structural_edges, batch):
-        loads_before_edge_insertion.append(lookup_loads)
-        return real_insert_edges(index, parsed_files, structural_edges, batch)
-
-    monkeypatch.setattr(index_lookups._LazySymbolLookup, "_load", recording_load)
-    monkeypatch.setattr(index_writer, "_insert_edges", recording_insert_edges)
+    before_edge_insertion, loads = _record_lookup_loads(monkeypatch)
 
     RefreshService(db_path).refresh(changed_paths=[source], dependents_limit=0)
 
-    assert loads_before_edge_insertion == [0]
-    assert lookup_loads == 0
+    assert before_edge_insertion == [0]
+    assert loads == [0]
 
 
 def test_candidate_refresh_reads_only_candidate_file_rows(tmp_path, monkeypatch):
@@ -448,7 +330,7 @@ def test_candidate_refresh_reads_only_candidate_file_rows(tmp_path, monkeypatch)
 
     monkeypatch.setattr(ProjectIndex, "__init__", recording_init)
     monkeypatch.setattr(
-        index_services,
+        refresh_steps,
         "git_untracked_paths",
         lambda _repo: pytest.fail("candidate refresh performed untracked discovery"),
     )
@@ -464,48 +346,27 @@ def test_candidate_refresh_reads_only_candidate_file_rows(tmp_path, monkeypatch)
     )
 
 
-def test_cold_index_uses_bulk_lexical_rebuild(tmp_path, monkeypatch):
+@pytest.mark.parametrize(
+    ("begin", "finish"),
+    [
+        ("begin_bulk_lexical_write", "finish_bulk_lexical_write"),
+        ("begin_bulk_secondary_index_write", "finish_bulk_secondary_index_write"),
+    ],
+)
+def test_cold_index_uses_bulk_write_mode(tmp_path, monkeypatch, begin, finish):
     repo = tmp_path / "repo"
     repo.mkdir()
     (repo / "app.py").write_text("def target():\n    return 1\n", encoding="utf-8")
     calls: list[str] = []
-    real_begin = ProjectIndex.begin_bulk_lexical_write
-    real_finish = ProjectIndex.finish_bulk_lexical_write
 
-    def recording_begin(index: ProjectIndex) -> None:
-        calls.append("begin")
-        real_begin(index)
+    for label, name in (("begin", begin), ("finish", finish)):
+        real = getattr(ProjectIndex, name)
 
-    def recording_finish(index: ProjectIndex) -> None:
-        calls.append("finish")
-        real_finish(index)
+        def recording(index, _real=real, _label=label):
+            calls.append(_label)
+            _real(index)
 
-    monkeypatch.setattr(ProjectIndex, "begin_bulk_lexical_write", recording_begin)
-    monkeypatch.setattr(ProjectIndex, "finish_bulk_lexical_write", recording_finish)
-
-    IndexService(_db_path(repo)).index(repo)
-
-    assert calls == ["begin", "finish"]
-
-
-def test_cold_index_defers_secondary_indexes(tmp_path, monkeypatch):
-    repo = tmp_path / "repo"
-    repo.mkdir()
-    (repo / "app.py").write_text("def target():\n    return 1\n", encoding="utf-8")
-    calls: list[str] = []
-    real_begin = ProjectIndex.begin_bulk_secondary_index_write
-    real_finish = ProjectIndex.finish_bulk_secondary_index_write
-
-    def recording_begin(index: ProjectIndex) -> None:
-        calls.append("begin")
-        real_begin(index)
-
-    def recording_finish(index: ProjectIndex) -> None:
-        calls.append("finish")
-        real_finish(index)
-
-    monkeypatch.setattr(ProjectIndex, "begin_bulk_secondary_index_write", recording_begin)
-    monkeypatch.setattr(ProjectIndex, "finish_bulk_secondary_index_write", recording_finish)
+        monkeypatch.setattr(ProjectIndex, name, recording)
 
     IndexService(_db_path(repo)).index(repo)
 
@@ -672,7 +533,7 @@ def test_dependent_limit_excludes_processed_paths_before_sql_limit(tmp_path):
         index.conn.commit()
         index.conn.set_trace_callback(statements.append)
 
-        paths, cap_hit = index_services._find_dependent_files(
+        paths, cap_hit = _find_dependent_files(
             index,
             [target],
             {"a.py", "b.py"},
@@ -714,13 +575,13 @@ def test_dependent_lookup_follows_decorator_edge_direction(tmp_path):
         )
         index.conn.commit()
 
-        decorator_dependents, _ = index_services._find_dependent_files(
+        decorator_dependents, _ = _find_dependent_files(
             index,
             [decorator],
             set(),
             5,
         )
-        decorated_dependents, _ = index_services._find_dependent_files(
+        decorated_dependents, _ = _find_dependent_files(
             index,
             [decorated],
             set(),

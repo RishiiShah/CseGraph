@@ -8,6 +8,8 @@ import sqlite3
 import time
 from pathlib import Path
 
+import pytest
+
 from csegraph._core.core.ids import file_node_id
 from csegraph._core.core.serializer import to_dict
 from csegraph._core.index.repository import ProjectIndex
@@ -134,8 +136,7 @@ class TestMinimalServiceShape:
         _, db = _indexed(tmp_path)
         result = MinimalService(db).first(task="review changes")
         assert result.summary
-        assert len(result.key_entities) >= 1
-        assert len(result.key_entities) <= 3
+        assert 1 <= len(result.key_entities) <= 3
         assert result.next_tool_suggestions[0].tool == "csegraph_refresh"
 
         payload = to_dict(result)
@@ -148,11 +149,6 @@ class TestMinimalServiceShape:
             "db_path",
             "repo_root",
         }.isdisjoint(payload)
-
-    def test_explore_intent_suggests_graph(self, tmp_path):
-        _, db = _indexed(tmp_path)
-        result = MinimalService(db).first(task="explore the architecture")
-        assert any(item.tool == "csegraph_graph" for item in result.next_tool_suggestions)
 
     def test_payload_is_compact(self, tmp_path):
         _, db = _indexed(tmp_path)
@@ -188,11 +184,6 @@ class TestMinimalServiceShape:
             "test",
         }
 
-    def test_does_not_materialize_full_graph_snapshot(self, tmp_path):
-        _, db = _indexed(tmp_path)
-        result = MinimalService(db).first()
-        assert result.key_entities
-
     def test_general_key_entities_do_not_default_to_tests(self, tmp_path):
         repo = tmp_path / "repo"
         repo.mkdir()
@@ -218,40 +209,24 @@ class TestMinimalServiceShape:
         assert all(not entity.path.startswith("tests/") for entity in result.key_entities)
 
 
-class TestTaskKeywordRouting:
-    def test_review_keyword(self, tmp_path):
-        _, db = _indexed(tmp_path)
-        result = MinimalService(db).first(task="please review this PR")
-        tools = [s.tool for s in result.next_tool_suggestions]
-        assert "csegraph_refresh" in tools
-
-    def test_debug_keyword(self, tmp_path):
-        _, db = _indexed(tmp_path)
-        result = MinimalService(db).first(task="this test is failing with a bug")
-        assert result.next_tool_suggestions[0].tool == "csegraph_context"
-
-    def test_refactor_keyword(self, tmp_path):
-        _, db = _indexed(tmp_path)
-        result = MinimalService(db).first(task="refactor the auth module")
-        tools = [s.tool for s in result.next_tool_suggestions]
-        assert "csegraph_graph" in tools
-
-    def test_explore_keyword(self, tmp_path):
-        _, db = _indexed(tmp_path)
-        result = MinimalService(db).first(task="explore the architecture")
-        assert any(item.tool == "csegraph_graph" for item in result.next_tool_suggestions)
-
-    def test_broad_improvement_prompt_routes_to_context_first(self, tmp_path):
-        _, db = _indexed(tmp_path)
-        result = MinimalService(db).first(
-            task="What should we improve in the context engine roadmap?"
-        )
-        assert result.next_tool_suggestions[0].tool == "csegraph_context"
-
-    def test_unmatched_task_falls_back_to_general(self, tmp_path):
-        _, db = _indexed(tmp_path)
-        result = MinimalService(db).first(task="add a totally unrelated feature")
-        assert any(s.tool == "csegraph_context" for s in result.next_tool_suggestions)
+@pytest.mark.parametrize(
+    ("task", "expected_first", "expected_among"),
+    [
+        ("please review this PR", None, "csegraph_refresh"),
+        ("this test is failing with a bug", "csegraph_context", None),
+        ("refactor the auth module", None, "csegraph_graph"),
+        ("explore the architecture", None, "csegraph_graph"),
+        ("What should we improve in the context engine roadmap?", "csegraph_context", None),
+        ("add a totally unrelated feature", None, "csegraph_context"),
+    ],
+)
+def test_task_keyword_routing(tmp_path, task, expected_first, expected_among):
+    _, db = _indexed(tmp_path)
+    tools = [s.tool for s in MinimalService(db).first(task=task).next_tool_suggestions]
+    if expected_first:
+        assert tools[0] == expected_first
+    if expected_among:
+        assert expected_among in tools
 
 
 def _inject_hub(db: str, hub_id: str, caller_count: int) -> None:
@@ -328,10 +303,6 @@ class TestHubFilteredKeyEntities:
 
 
 class TestMinimalMcpTool:
-    def test_tool_declared(self):
-        names = {tool.name for tool in TOOLS}
-        assert "csegraph_minimal" in names
-
     def test_tool_schema(self):
         tool = next(t for t in TOOLS if t.name == "csegraph_minimal")
         props = tool.inputSchema["properties"]

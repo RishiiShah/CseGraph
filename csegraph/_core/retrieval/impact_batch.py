@@ -12,6 +12,13 @@ from typing import Any, Iterable, Sequence
 
 from csegraph._core.index.repository import ProjectIndex
 
+from .adaptive_references import _literal_references_in_file, _reference_terminal_name
+from .adaptive_relationships import (
+    _deduplicate_relationships,
+    _json_string_list,
+    _relationship_role,
+)
+
 _IN_CHUNK = 400
 _REFERENCE_CACHE_LIMIT = 512
 # Keyed by (root, path, sha256, language): a content hash makes stale entries unreachable.
@@ -70,10 +77,8 @@ class ImpactBatch:
         for node in nodes:
             indirect = [*occurrences.get(node, []), *dispatch.get(node, [])]
             if roles is not None:
-                from .adaptive_expansion import _relationship_role
-
                 indirect = [edge for edge in indirect if _relationship_role(edge, node) in roles]
-            merged = _dedupe_relationships(
+            merged = _deduplicate_relationships(
                 [
                     *persisted.get(node, []),
                     *indirect,
@@ -157,8 +162,6 @@ class ImpactBatch:
         return grouped
 
     def _occurrence_edges(self, nodes: Sequence[str]) -> dict[str, list[dict[str, Any]]]:
-        from csegraph._core.retrieval.adaptive_expansion import _json_string_list
-
         grouped: dict[str, list[dict[str, Any]]] = {}
         relations = _placeholders(len(_OCCURRENCE_RELATIONS))
         pending: list[tuple[str, Any]] = []
@@ -197,10 +200,6 @@ class ImpactBatch:
             candidates = _json_string_list(row["candidate_targets"])
             strategy = "single_indexed_candidate"
             if not candidates:
-                from csegraph._core.retrieval.adaptive_expansion import (
-                    _reference_terminal_name,
-                )
-
                 candidates = self._unique_candidates(
                     _reference_terminal_name(str(row["name"] or "")),
                     str(row["source_file_id"] or ""),
@@ -303,8 +302,6 @@ class ImpactBatch:
         file_id = str(row["file_id"])
         if file_id in self._dispatch_cache:
             return self._dispatch_cache[file_id]
-        from csegraph._core.retrieval.adaptive_expansion import _literal_references_in_file
-
         if self._root_dir is None:
             self._root_dir = str(self._index.metadata().get("root_dir") or "")
         key = (self._root_dir, str(row["path"]), str(row["sha256"]), str(row["language"]))
@@ -386,7 +383,7 @@ class _NameIndex:
     """In-memory mirror of the name-resolution queries in adaptive_discovery.
 
     Loaded with one statement per table on first use. Mirrors
-    ``_unique_reference_candidates`` and its helpers. ``LIKE '%.' || x`` is
+    the original per-name candidate lookup and its helpers. ``LIKE '%.' || x`` is
     matched as a suffix test, so ``_`` and ``%`` in names are literal here.
     """
 
@@ -490,7 +487,7 @@ class _NameIndex:
         return result
 
     def unique_candidates(self, name: str, source_file_id: str) -> list[str]:
-        """Same contract as adaptive_expansion._unique_reference_candidates."""
+        """Resolve a weak dynamic reference only when one canonical target remains."""
 
         if not name:
             return []
@@ -509,12 +506,6 @@ class _NameIndex:
 
 def _relation_rank(relation: str) -> int:
     return {"calls": 0, "tested_by": 1, "inherits": 2, "imports": 3}.get(relation, 4)
-
-
-def _dedupe_relationships(edges: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
-    from csegraph._core.retrieval.adaptive_expansion import _deduplicate_relationships
-
-    return _deduplicate_relationships(edges)
 
 
 __all__ = ["ImpactBatch"]

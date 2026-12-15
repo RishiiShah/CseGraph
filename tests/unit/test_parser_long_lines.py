@@ -20,18 +20,18 @@ def _parse(tmp_path: Path, name: str, text: str):
     return registry.for_extension(path.suffix).parse(path, tmp_path)
 
 
-def test_minified_javascript_symbols_store_only_their_own_text(tmp_path: Path) -> None:
+def test_minified_javascript_symbols_store_only_their_own_text_and_header(
+    tmp_path: Path,
+) -> None:
     text = "".join(f"function m{i}(a){{return a+{i}}};" for i in range(3000))
     parsed = _parse(tmp_path, "minified.js", text)
     assert len(parsed.symbols) == 3000
     assert max(len(symbol.source) for symbol in parsed.symbols) < 100
     assert parsed.symbols[7].source == "function m7(a){return a+7}"
-
-
-def test_total_symbol_source_stays_linear_in_file_size(tmp_path: Path) -> None:
-    text = "".join(f"function m{i}(a){{return a+{i}}};" for i in range(3000))
-    parsed = _parse(tmp_path, "minified.js", text)
     assert sum(len(symbol.source) for symbol in parsed.symbols) < 3 * len(text)
+    assert max(len(symbol.signature or "") for symbol in parsed.symbols) < 100
+    assert parsed.symbols[5].signature == "function m5(a)"
+    assert sum(len(symbol.signature or "") for symbol in parsed.symbols) < len(text)
 
 
 def test_one_line_python_functions_do_not_each_store_the_whole_line(tmp_path: Path) -> None:
@@ -42,31 +42,28 @@ def test_one_line_python_functions_do_not_each_store_the_whole_line(tmp_path: Pa
     assert solo.source == "def solo():\n    return 1"
 
 
-@pytest.mark.parametrize("suffix", [".py", ".ts"])
-def test_ordinary_multiline_symbols_keep_whole_line_source(tmp_path: Path, suffix: str) -> None:
-    if suffix == ".py":
-        text = "class Box:\n    def open(self):\n        return 1\n"
-        parsed = _parse(tmp_path, "box.py", text)
-        method = next(symbol for symbol in parsed.symbols if symbol.name.endswith("open"))
-        assert method.source == "    def open(self):\n        return 1"
-    else:
-        text = "class Box {\n  open(): number {\n    return 1;\n  }\n}\n"
-        parsed = _parse(tmp_path, "box.ts", text)
-        method = next(symbol for symbol in parsed.symbols if symbol.name.endswith("open"))
-        assert method.source == "  open(): number {\n    return 1;\n  }"
-
-
-def test_minified_javascript_signatures_are_each_symbols_own_header(tmp_path: Path) -> None:
-    text = "".join(f"function m{i}(a){{return a+{i}}};" for i in range(3000))
-    parsed = _parse(tmp_path, "minified.js", text)
-    assert max(len(symbol.signature or "") for symbol in parsed.symbols) < 100
-    assert parsed.symbols[5].signature == "function m5(a)"
-
-
-def test_total_signature_text_stays_linear_in_file_size(tmp_path: Path) -> None:
-    text = "".join(f"function m{i}(a){{return a+{i}}};" for i in range(3000))
-    parsed = _parse(tmp_path, "minified.js", text)
-    assert sum(len(symbol.signature or "") for symbol in parsed.symbols) < len(text)
+@pytest.mark.parametrize(
+    ("name", "text", "expected"),
+    [
+        (
+            "box.py",
+            "class Box:\n    def open(self):\n        return 1\n",
+            "    def open(self):\n        return 1",
+        ),
+        (
+            "box.ts",
+            "class Box {\n  open(): number {\n    return 1;\n  }\n}\n",
+            "  open(): number {\n    return 1;\n  }",
+        ),
+    ],
+    ids=["py", "ts"],
+)
+def test_ordinary_multiline_symbols_keep_whole_line_source(
+    tmp_path: Path, name: str, text: str, expected: str
+) -> None:
+    parsed = _parse(tmp_path, name, text)
+    method = next(symbol for symbol in parsed.symbols if symbol.name.endswith("open"))
+    assert method.source == expected
 
 
 def test_ordinary_signatures_are_unchanged(tmp_path: Path) -> None:

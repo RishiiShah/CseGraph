@@ -23,23 +23,14 @@ def _index_duplicate_names(tmp_path: Path) -> str:
     return db_path
 
 
-def test_duplicate_symbol_name_is_ambiguous(tmp_path: Path) -> None:
+def test_duplicate_symbol_name_is_ambiguous_and_lists_candidates(tmp_path: Path) -> None:
     db_path = _index_duplicate_names(tmp_path)
-
-    with pytest.raises(ValueError, match="ambiguous"):
-        GraphQueryService(db_path).neighborhood("handle")
-
-
-def test_duplicate_symbol_error_lists_candidates(tmp_path: Path) -> None:
-    db_path = _index_duplicate_names(tmp_path)
-
-    with pytest.raises(ValueError, match=r"alpha\.py:1.*beta\.py:1"):
+    with pytest.raises(ValueError, match=r"ambiguous.*alpha\.py:1.*beta\.py:1"):
         GraphQueryService(db_path).neighborhood("handle")
 
 
 def test_unique_symbol_name_still_resolves(tmp_path: Path) -> None:
     db_path = _index_duplicate_names(tmp_path)
-
     result = GraphQueryService(db_path).neighborhood("unique_name")
     assert "unique_name" in str(result.target)
 
@@ -63,15 +54,14 @@ def test_function_and_method_sharing_a_name_is_ambiguous(tmp_path: Path) -> None
         GraphQueryService(db_path).neighborhood("head")
 
 
-def test_qualified_method_name_still_resolves_when_a_function_shares_the_bare_name(
-    tmp_path: Path,
-) -> None:
+@pytest.mark.parametrize(
+    ("name", "target"),
+    [
+        ("Session.head", "symbol::session.py::method::Session.head"),
+        ("solo", "symbol::session.py::method::Session.solo"),
+    ],
+    ids=["qualified-name", "unique-bare-method"],
+)
+def test_unambiguous_names_still_resolve(tmp_path: Path, name: str, target: str) -> None:
     db_path = _index_function_and_method_with_same_name(tmp_path)
-    result = GraphQueryService(db_path).neighborhood("Session.head")
-    assert result.target == "symbol::session.py::method::Session.head"
-
-
-def test_unique_method_still_resolves_by_bare_name(tmp_path: Path) -> None:
-    db_path = _index_function_and_method_with_same_name(tmp_path)
-    result = GraphQueryService(db_path).neighborhood("solo")
-    assert result.target == "symbol::session.py::method::Session.solo"
+    assert GraphQueryService(db_path).neighborhood(name).target == target

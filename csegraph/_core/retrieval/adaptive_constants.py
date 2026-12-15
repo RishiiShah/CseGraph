@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 ADAPTIVE_SCHEMA_VERSION = "csegraph-context-v5"
-ADAPTIVE_ENGINE_VERSION = "adaptive-v2"
 TARGET_CONFIDENCE_THRESHOLD = 0.65
 TARGET_MARGIN_THRESHOLD = 0.08
 TINY_REPO_FILE_LIMIT = 100

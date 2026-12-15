@@ -23,19 +23,7 @@ from csegraph._core.retrieval.adaptive_discovery import (
     _load_candidate_rows,
     _target_candidate_rows,
 )
-from csegraph._core.retrieval.adaptive_expansion import (
-    _ambiguous_response,
-    _constructor_context,
-    _context_target,
-    _expand_impact,
-    _finalize_response,
-    _line_range,
-    _note_omission,
-    _read_symbol_source,
-    _required_target_budget,
-    _response_within_limits,
-    _signature,
-)
+from csegraph._core.retrieval.adaptive_expansion import _constructor_context, _expand_impact
 from csegraph._core.retrieval.adaptive_ranking import (
     _candidate_evidence,
     _evidence_int,
@@ -45,6 +33,17 @@ from csegraph._core.retrieval.adaptive_ranking import (
     _slice_key,
     _target_confidence,
 )
+from csegraph._core.retrieval.adaptive_response import (
+    _ambiguous_response,
+    _context_target,
+    _finalize_response,
+    _line_range,
+    _note_omission,
+    _read_symbol_source,
+    _required_target_budget,
+    _response_within_limits,
+    _signature,
+)
 from csegraph._core.retrieval.freshness import FreshnessCoordinator, FreshnessResult
 from csegraph._core.retrieval.token_budget import (
     DEFAULT_ENCODING,
@@ -53,16 +52,13 @@ from csegraph._core.retrieval.token_budget import (
 from csegraph._core.text.query_tokenizer import query_tokenizer
 
 from .adaptive_constants import (
-    _DEBUG_WORDS,
-    _EDIT_WORDS,
-    _STRUCTURAL_REQUEST_WORDS,
-    _STRUCTURAL_WORDS,
     ADAPTIVE_SCHEMA_VERSION,
     TARGET_CONFIDENCE_THRESHOLD,
     TARGET_MARGIN_THRESHOLD,
     TINY_REPO_FILE_LIMIT,
     TINY_REPO_SYMBOL_LIMIT,
 )
+from .adaptive_planning import _infer_intent, _plan_mode, _requests_structural_context
 
 
 class ContextService:
@@ -335,7 +331,7 @@ class ContextService:
                     continue
                 response.slices.pop()
                 if str(row["id"]) == target_id and target_slice_required:
-                    required = _required_target_budget(response, candidate, request)
+                    required = _required_target_budget(response, candidate)
                     # Signature only, so the relationships still fit; the agent
                     # re-requests the body with `next` when it needs it.
                     candidate.code = _signature(candidate.code)
@@ -374,7 +370,7 @@ class ContextService:
                     and shown.code.count("\n") > 1
                     and not any(item.role == role for item in response.slices)
                 ):
-                    required = _required_target_budget(response, candidate, request)
+                    required = _required_target_budget(response, candidate)
                     body, shown.code = shown.code, _signature(shown.code)
                     response.slices.append(candidate)
                     if _response_within_limits(response, request):
@@ -499,48 +495,3 @@ def _terminal_freshness_response(
         }
     _finalize_response(response, request, started)
     return response
-
-
-def _infer_intent(task: str, requested: str) -> str:
-    if requested != "auto":
-        return "debug" if requested == "test-impact" else requested
-    tokens = set(query_tokenizer.tokenize(task))
-    if tokens & _DEBUG_WORDS:
-        return "debug"
-    if tokens & _EDIT_WORDS:
-        return "edit"
-    if "review" in tokens or "merge" in tokens:
-        return "review"
-    return "understand"
-
-
-def _requests_structural_context(task: str, intent: str) -> bool:
-    """True when the caller asked about relationships, not just a definition."""
-
-    if intent != "understand":
-        return False
-    tokens = set(query_tokenizer.tokenize(task))
-    return bool(tokens & _STRUCTURAL_REQUEST_WORDS)
-
-
-def _plan_mode(task: str, intent: str, target: str | None = None) -> str:
-    simple = re.fullmatch(
-        r"\s*(?:explain|show|describe)\s+(?:only\s+)?(?:the\s+)?(?:definition\s+of\s+)?(\S+)\s*",
-        task,
-        re.I,
-    )
-    if intent == "understand" and simple:
-        name = simple.group(1)
-        if (
-            not _requested_context_roles(name)
-            or "_" in name
-            or "." in name
-            or name == (target or "").rsplit("::", 1)[-1]
-        ):
-            return "lexical"
-    tokens = set(query_tokenizer.tokenize(task))
-    if intent in {"edit", "debug", "review"}:
-        return "impact"
-    if tokens & _STRUCTURAL_WORDS or _requested_context_roles(task):
-        return "structural"
-    return "lexical"

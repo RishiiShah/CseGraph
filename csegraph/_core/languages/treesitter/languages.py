@@ -257,7 +257,6 @@ def make_typescript_config() -> LanguageConfig:
         ),
         nested_functions=True,
         heritage_type="class_heritage",
-        heritage_clause_types=frozenset({"extends_clause", "implements_clause"}),
         extra_excluded_dirs=frozenset({"node_modules"}),
         test_dir_prefixes=("tests/", "test/", "__tests__/"),
         test_file_suffixes=(".test", ".spec"),
@@ -382,4 +381,3 @@ LANGUAGE_FACTORIES = (
     make_java_config,
     make_go_config,
 )
-ALL_LANGUAGE_FACTORIES = LANGUAGE_FACTORIES

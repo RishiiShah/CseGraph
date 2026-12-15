@@ -78,7 +78,7 @@ def test_diagnostics_do_not_reject_content_that_fits_the_budget(tmp_path: Path):
 
 
 def test_simple_definition_names_do_not_override_relationship_requests():
-    from csegraph._core.retrieval.adaptive import _plan_mode
+    from csegraph._core.retrieval.adaptive_planning import _plan_mode
 
     assert _plan_mode("Explain callers", "understand", "greet") == "structural"
     assert _plan_mode("Explain callers", "understand", "callers") == "lexical"

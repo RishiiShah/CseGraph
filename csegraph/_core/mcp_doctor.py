@@ -7,7 +7,7 @@ from typing import Any, cast
 
 from csegraph._core.core.models import McpDoctorAggregateResult, McpDoctorResult
 from csegraph._core.core.serializer import to_dict
-from csegraph._core.mcp_install import _PROJECT_JSON_TARGETS, Platform
+from csegraph._core.mcp_install import PROJECT_JSON_TARGETS, Platform
 from csegraph._core.mcp_resolve import McpLauncherResolutionError, build_mcp_server_entry
 from csegraph._core.mcp_verify import verify_mcp_entry
 
@@ -218,7 +218,7 @@ class McpDoctorService:
                 },
             )
 
-        adapter = _PROJECT_JSON_TARGETS.get(platform)
+        adapter = PROJECT_JSON_TARGETS.get(platform)
         if adapter is None:
             return None, False, None
         root = self.home if adapter.scope == "global" else self.repo
@@ -276,7 +276,7 @@ def _contract_issues(entry: dict[str, Any], *, platform: str, repo: Path) -> lis
 
 
 def _platform_requires_cwd(platform: str) -> bool:
-    adapter = _PROJECT_JSON_TARGETS.get(platform)
+    adapter = PROJECT_JSON_TARGETS.get(platform)
     return bool(adapter and adapter.include_cwd)
 
 

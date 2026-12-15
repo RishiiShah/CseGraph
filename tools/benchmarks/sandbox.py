@@ -45,7 +45,6 @@ class SandboxRepositorySpec:
         return RepositoryAgentProfile(
             name=self.name,
             source_globs=self.source_globs,
-            search_roots=self.source_roots,
             test_roots=self.test_roots,
             query_budgets=self.query_budgets,
             read_budgets=self.read_budgets,

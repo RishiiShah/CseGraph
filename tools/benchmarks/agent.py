@@ -59,7 +59,6 @@ class RepositoryAgentProfile:
     read_budgets: Mapping[str, int]
     read_windows: tuple[int, ...]
     match_budgets: Mapping[str, int] | None = None
-    search_roots: tuple[str, ...] = ()
     test_roots: tuple[str, ...] = ()
     language: str = "python"
     search_phases: Mapping[str, tuple[str, ...]] | None = None
@@ -105,7 +104,6 @@ def profile_for_repository(repo: Path, repo_key: str | None = None) -> Repositor
         return RepositoryAgentProfile(
             name="fixture-js-ts",
             source_globs=("*.js", "*.ts", "*.tsx", "*.jsx"),
-            search_roots=("src", "tests"),
             test_roots=("tests",),
             query_budgets={
                 "definition": 2,
@@ -132,7 +130,6 @@ def profile_for_repository(repo: Path, repo_key: str | None = None) -> Repositor
         return RepositoryAgentProfile(
             name="fixture-python",
             source_globs=("*.py",),
-            search_roots=("src", "tests"),
             test_roots=("tests",),
             query_budgets={
                 "definition": 2,
@@ -166,7 +163,6 @@ def profile_for_repository(repo: Path, repo_key: str | None = None) -> Repositor
     return RepositoryAgentProfile(
         name=f"inferred-{file_count}",
         source_globs=source_globs,
-        search_roots=(),
         test_roots=(),
         query_budgets=dict(
             zip(

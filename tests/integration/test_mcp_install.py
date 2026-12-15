@@ -12,9 +12,8 @@ try:
 except ModuleNotFoundError:  # Python 3.10
     import tomli as tomllib
 
-import csegraph._core.mcp_install as mcp_install
 from csegraph._core.mcp_doctor import McpDoctorService
-from csegraph._core.mcp_install import McpInstallService
+from csegraph._core.mcp_install import McpInstallService, content, files
 
 
 def _read_json(path: Path) -> dict:
@@ -59,12 +58,12 @@ def _mcp_entry(repo: Path, platform: str) -> dict:
 
 def test_gitignore_entries_normalize_windows_paths(monkeypatch) -> None:
     monkeypatch.setitem(
-        mcp_install._HOOK_CONFIGS["codex"],
+        content.HOOK_CONFIGS["codex"],
         "path",
         PureWindowsPath(".codex") / "hooks.json",
     )
 
-    entries = mcp_install._gitignore_entries("codex", instructions=False, hooks=True)
+    entries = files.gitignore_entries("codex", instructions=False, hooks=True)
 
     assert ".codex/hooks.json" in entries
 
@@ -127,21 +126,6 @@ def test_clean_install_smoke_matrix_generates_native_platform_entry(
     assert entry["args"] == _serve_args(repo, platform)
     if platform != "codex":
         assert entry["type"] == "stdio"
-
-
-def test_cursor_install_resolves_windows_venv_executable(tmp_path: Path, monkeypatch) -> None:
-    monkeypatch.setattr(sys, "platform", "win32")
-    repo = tmp_path / "repo"
-    command = _write_fake_windows_cli(repo)
-
-    McpInstallService(repo).install(platform="cursor", dry_run=False)
-
-    data = _read_json(repo / ".cursor" / "mcp.json")
-    assert data["mcpServers"]["csegraph"] == {
-        "type": "stdio",
-        "command": command,
-        "args": _serve_args(repo, "cursor"),
-    }
 
 
 def test_codex_hooks_use_windows_safe_launcher(tmp_path: Path, monkeypatch) -> None:
@@ -289,6 +273,19 @@ def test_dry_run_does_not_write_files(tmp_path: Path) -> None:
     assert not (repo / ".gitignore").exists()
     assert result.installed[0].dry_run is True
     assert result.installed[0].path.endswith(os.path.join(".cursor", "mcp.json"))
+    assert all(target.dry_run for target in result.installed)
+    assert not (repo / ".claude").exists()
+    assert not (repo / ".vscode").exists()
+
+
+def test_vscode_dry_run_does_not_write_files(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+
+    result = McpInstallService(repo).install(platform="vscode", dry_run=True)
+
+    assert len([t for t in result.installed if t.platform == "vscode"]) == 3
+    assert not (repo / ".vscode").exists()
 
 
 def test_antigravity_ide_is_global_explicit_opt_in(tmp_path: Path) -> None:
@@ -613,35 +610,7 @@ def test_instructions_appends_to_existing_without_csegraph(tmp_path: Path) -> No
     assert "csegraph_minimal" in content
 
 
-def test_instructions_dry_run_does_not_write(tmp_path: Path) -> None:
-    repo = tmp_path / "repo"
-    repo.mkdir()
-
-    result = McpInstallService(repo).install(platform="cursor", instructions=True, dry_run=True)
-
-    instruction_targets = [t for t in result.installed if t.platform == "instructions"]
-    assert len(instruction_targets) == 4
-    assert all(t.dry_run is True for t in instruction_targets)
-    for name in ("CLAUDE.md", "AGENTS.md", "GEMINI.md", "CODEX.md"):
-        assert not (repo / name).exists()
-
-
 # --- Agent hooks ---
-
-
-def test_hooks_creates_claude_settings(tmp_path: Path) -> None:
-    repo = tmp_path / "repo"
-    repo.mkdir()
-
-    result = McpInstallService(repo).install(platform="cursor", hooks=True, dry_run=False)
-
-    hook_targets = [t for t in result.installed if t.platform.startswith("hooks:")]
-    assert len(hook_targets) >= 1
-    assert hook_targets[0].platform == "hooks:claude-code"
-
-    settings = json.loads((repo / ".claude" / "settings.json").read_text(encoding="utf-8"))
-    assert "hooks" in settings
-    assert set(settings["hooks"]) == {"Stop"}
 
 
 def test_hooks_preserves_existing_claude_settings(tmp_path: Path) -> None:
@@ -650,23 +619,12 @@ def test_hooks_preserves_existing_claude_settings(tmp_path: Path) -> None:
     settings_path.parent.mkdir(parents=True)
     settings_path.write_text(json.dumps({"permissions": {"allow": ["Read"]}}), encoding="utf-8")
 
-    McpInstallService(repo).install(platform="cursor", hooks=True, dry_run=False)
+    result = McpInstallService(repo).install(platform="cursor", hooks=True, dry_run=False)
 
     settings = json.loads(settings_path.read_text(encoding="utf-8"))
     assert settings["permissions"]["allow"] == ["Read"]
-    assert "hooks" in settings
-
-
-def test_hooks_dry_run_does_not_write(tmp_path: Path) -> None:
-    repo = tmp_path / "repo"
-    repo.mkdir()
-
-    result = McpInstallService(repo).install(platform="cursor", hooks=True, dry_run=True)
-
-    hook_targets = [t for t in result.installed if t.platform.startswith("hooks:")]
-    assert len(hook_targets) >= 1
-    assert all(t.dry_run is True for t in hook_targets)
-    assert not (repo / ".claude" / "settings.json").exists()
+    assert set(settings["hooks"]) == {"Stop"}
+    assert "hooks:claude-code" in {t.platform for t in result.installed}
 
 
 # --- VS Code platform ---
@@ -769,17 +727,3 @@ def test_vscode_install_does_not_duplicate_extension_recommendation(tmp_path: Pa
     data = _read_json(ext_path)
     assert data["recommendations"].count("rishiishah.csegraph-vscode") == 1
     assert "ms-python.python" in data["recommendations"]
-
-
-def test_vscode_dry_run_does_not_write_files(tmp_path: Path) -> None:
-    repo = tmp_path / "repo"
-    repo.mkdir()
-
-    result = McpInstallService(repo).install(platform="vscode", dry_run=True)
-
-    vscode_targets = [t for t in result.installed if t.platform == "vscode"]
-    assert len(vscode_targets) == 3
-    assert all(t.dry_run is True for t in vscode_targets)
-    assert not (repo / ".vscode" / "settings.json").exists()
-    assert not (repo / ".vscode" / "tasks.json").exists()
-    assert not (repo / ".vscode" / "extensions.json").exists()

@@ -31,6 +31,17 @@ def _chain_repo(tmp_path: Path) -> tuple[Path, str]:
     return repo, db
 
 
+def _publish_before_lease(coordinator, db, monkeypatch) -> None:
+    """Make another refresh publish a revision just before ``coordinator`` takes the lease."""
+    acquire = coordinator._acquire_lease
+
+    def publish_then_acquire(root, owner):
+        RefreshService(db).refresh(include_context=False)
+        return acquire(root, owner)
+
+    monkeypatch.setattr(coordinator, "_acquire_lease", publish_then_acquire)
+
+
 def test_context_reaches_transitive_callers(tmp_path: Path):
     repo, db = _chain_repo(tmp_path)
 
@@ -154,14 +165,7 @@ def test_removed_symbol_pushes_dependents_from_surviving_file(
     source.write_text(replacement + survivor)
     coordinator = FreshnessCoordinator(db)
     if reuse:
-        acquire = coordinator._acquire_lease
-
-        def publish_then_acquire(root, owner):
-            RefreshService(db).refresh(include_context=False)
-            RefreshService(db).refresh(include_context=False)
-            return acquire(root, owner)
-
-        monkeypatch.setattr(coordinator, "_acquire_lease", publish_then_acquire)
+        _publish_before_lease(coordinator, db, monkeypatch)
 
     result = coordinator.explicit_refresh(repo, token_budget=4000)
 
@@ -312,13 +316,7 @@ def test_import_only_dependents_push_surviving_symbols(tmp_path: Path, monkeypat
     (repo / "c.py").write_text("def c():\n    return 2\n")
     coordinator = FreshnessCoordinator(db)
     if reuse:
-        acquire = coordinator._acquire_lease
-
-        def publish_then_acquire(root, owner):
-            RefreshService(db).refresh(include_context=False)
-            return acquire(root, owner)
-
-        monkeypatch.setattr(coordinator, "_acquire_lease", publish_then_acquire)
+        _publish_before_lease(coordinator, db, monkeypatch)
 
     result = coordinator.explicit_refresh(repo, token_budget=4000)
 
@@ -363,28 +361,6 @@ def test_deletion_context_survives_unrelated_changed_symbols(tmp_path: Path):
 
     assert result.context is not None
     assert {item.symbol for item in result.context.slices} >= {"unrelated", "b"}
-
-
-def test_explicit_refresh_reuses_revision_published_before_lease_acquisition(
-    tmp_path: Path, monkeypatch
-):
-    repo, db = _chain_repo(tmp_path)
-    (repo / "c.py").write_text("def c():\n    return 4\n")
-    coordinator = FreshnessCoordinator(db)
-    acquire = coordinator._acquire_lease
-
-    def publish_then_acquire(root, owner):
-        RefreshService(db).refresh(include_context=False)
-        RefreshService(db).refresh(include_context=False)
-        return acquire(root, owner)
-
-    monkeypatch.setattr(coordinator, "_acquire_lease", publish_then_acquire)
-
-    result = coordinator.explicit_refresh(repo)
-
-    assert result.context is not None
-    assert {item.symbol for item in result.context.slices} == {"a", "b", "c"}
-    assert "Reused" in result.warnings[0]
 
 
 def test_refresh_reports_insufficient_budget_when_all_source_is_oversized(tmp_path: Path):

@@ -32,7 +32,7 @@ from tools.benchmarks.baseline import (
     PyrightLspProvider,
     StrongBaselineAdapter,
 )
-from tools.benchmarks.corpora import build_adaptive_corpus
+from tools.benchmarks.corpus_definitions import build_adaptive_corpus
 from tools.benchmarks.execution import execute_benchmark_task
 from tools.benchmarks.models import (
     AdaptiveBenchmarkCorpus,

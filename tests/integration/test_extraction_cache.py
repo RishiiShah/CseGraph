@@ -10,81 +10,53 @@ import pytest
 from csegraph._core.index import cache as cache_module
 from csegraph._core.index.cache import ExtractionCache
 from csegraph._core.index.services import IndexService, RefreshService
-from csegraph._core.languages.types import ParsedFile
+from csegraph._core.languages.types import ParsedFile, ParsedSymbol
+
+
+def _parsed(rel_path: str, sha256: str, **kwargs) -> ParsedFile:
+    return ParsedFile(
+        rel_path=rel_path,
+        abs_path=f"/repo/{rel_path}",
+        sha256=sha256,
+        mtime=1.0,
+        size=100,
+        **kwargs,
+    )
+
+
+def _cached_paths(cache_path) -> set[str]:
+    observer = sqlite3.connect(cache_path)
+    try:
+        return {row[0] for row in observer.execute("SELECT rel_path FROM parse_cache")}
+    finally:
+        observer.close()
 
 
 class TestExtractionCache:
-    @staticmethod
-    def _parsed(rel_path: str, sha256: str) -> ParsedFile:
-        return ParsedFile(
-            rel_path=rel_path,
-            abs_path=f"/repo/{rel_path}",
-            sha256=sha256,
-            mtime=1.0,
-            size=100,
-        )
-
-    def test_put_and_get(self, tmp_path):
+    @pytest.mark.parametrize(
+        ("path", "sha", "hit"),
+        [("test.py", "abc123", True), ("test.py", "different", False), ("nope.py", "abc", False)],
+    )
+    def test_get_hits_only_on_matching_path_and_sha(self, tmp_path, path, sha, hit):
         cache = ExtractionCache(str(tmp_path / "cache.db"))
-        parsed = ParsedFile(
-            rel_path="test.py",
-            abs_path="/repo/test.py",
-            sha256="abc123",
-            mtime=1.0,
-            size=100,
-        )
-        cache.put(parsed)
-        result = cache.get("test.py", "abc123")
-        assert result is not None
-        assert result.rel_path == "test.py"
-        assert result.sha256 == "abc123"
-        assert cache.stats()["hits"] == 1
-        assert cache.stats()["misses"] == 0
-        cache.close()
-
-    def test_miss_on_different_sha(self, tmp_path):
-        cache = ExtractionCache(str(tmp_path / "cache.db"))
-        parsed = ParsedFile(
-            rel_path="test.py",
-            abs_path="/repo/test.py",
-            sha256="abc123",
-            mtime=1.0,
-            size=100,
-        )
-        cache.put(parsed)
-        assert cache.get("test.py", "different") is None
-        assert cache.stats()["hits"] == 0
-        assert cache.stats()["misses"] == 1
-        cache.close()
-
-    def test_miss_on_absent_key(self, tmp_path):
-        cache = ExtractionCache(str(tmp_path / "cache.db"))
-        assert cache.get("nope.py", "abc") is None
-        assert cache.stats()["misses"] == 1
+        cache.put(_parsed("test.py", "abc123"))
+        result = cache.get(path, sha)
+        assert (result is not None) == hit
+        assert cache.stats()["hits"] == int(hit)
+        assert cache.stats()["misses"] == int(not hit)
         cache.close()
 
     def test_clear(self, tmp_path):
         cache_path = tmp_path / "cache.db"
         cache = ExtractionCache(str(cache_path))
-        parsed = ParsedFile(
-            rel_path="test.py",
-            abs_path="/repo/test.py",
-            sha256="abc",
-            mtime=1.0,
-            size=10,
-        )
-        cache.put(parsed)
+        cache.put(_parsed("test.py", "abc"))
         assert cache.stats()["cached_files"] == 1
         cache.clear()
         assert cache.stats()["cached_files"] == 0
-        observer = sqlite3.connect(cache_path)
-        assert observer.execute("SELECT COUNT(*) FROM parse_cache").fetchone()[0] == 0
-        observer.close()
+        assert _cached_paths(cache_path) == set()
         cache.close()
 
     def test_preserves_symbols(self, tmp_path):
-        from csegraph._core.languages.types import ParsedSymbol
-
         cache = ExtractionCache(str(tmp_path / "cache.db"))
         sym = ParsedSymbol(
             node_id="symbol::test.py::function::foo",
@@ -98,40 +70,19 @@ class TestExtractionCache:
             source="def foo(): pass",
             source_hash="hash1",
         )
-        parsed = ParsedFile(
-            rel_path="test.py",
-            abs_path="/repo/test.py",
-            sha256="abc",
-            mtime=1.0,
-            size=10,
-            symbols=[sym],
-        )
-        cache.put(parsed)
+        cache.put(_parsed("test.py", "abc", symbols=[sym]))
         result = cache.get("test.py", "abc")
-        assert len(result.symbols) == 1
-        assert result.symbols[0].name == "foo"
-        assert result.symbols[0].node_id == "symbol::test.py::function::foo"
+        assert [s.node_id for s in result.symbols] == ["symbol::test.py::function::foo"]
         cache.close()
 
     def test_cache_version_mismatch_is_a_miss(self, monkeypatch, tmp_path):
         cache_path = tmp_path / "cache.db"
         cache = ExtractionCache(str(cache_path))
-        parsed = ParsedFile(
-            rel_path="test.py",
-            abs_path="/repo/test.py",
-            sha256="abc123",
-            mtime=1.0,
-            size=100,
-        )
-        cache.put(parsed)
+        cache.put(_parsed("test.py", "abc123"))
         assert cache.get("test.py", "abc123") is not None
         cache.close()
 
-        monkeypatch.setattr(
-            cache_module,
-            "CACHE_VERSION",
-            f"{cache_module.CACHE_VERSION}-next",
-        )
+        monkeypatch.setattr(cache_module, "CACHE_VERSION", f"{cache_module.CACHE_VERSION}-next")
         changed_cache = ExtractionCache(str(cache_path))
         assert changed_cache.get("test.py", "abc123") is None
         assert changed_cache.stats()["misses"] == 1
@@ -143,15 +94,15 @@ class TestExtractionCache:
         observer = sqlite3.connect(cache_path)
 
         with cache.batch_writes(max_pending=2):
-            first = self._parsed("first.py", "first")
+            first = _parsed("first.py", "first")
             cache.put(first)
             assert cache.get(first.rel_path, first.sha256) == first
             assert observer.execute("SELECT COUNT(*) FROM parse_cache").fetchone()[0] == 0
 
-            cache.put(self._parsed("second.py", "second"))
+            cache.put(_parsed("second.py", "second"))
             assert observer.execute("SELECT COUNT(*) FROM parse_cache").fetchone()[0] == 2
 
-            cache.put(self._parsed("third.py", "third"))
+            cache.put(_parsed("third.py", "third"))
             assert observer.execute("SELECT COUNT(*) FROM parse_cache").fetchone()[0] == 2
 
         assert observer.execute("SELECT COUNT(*) FROM parse_cache").fetchone()[0] == 3
@@ -164,17 +115,12 @@ class TestExtractionCache:
 
         with pytest.raises(RuntimeError, match="stop batch"):
             with cache.batch_writes(max_pending=2):
-                cache.put(self._parsed("first.py", "first"))
-                cache.put(self._parsed("second.py", "second"))
-                cache.put(self._parsed("third.py", "third"))
+                cache.put(_parsed("first.py", "first"))
+                cache.put(_parsed("second.py", "second"))
+                cache.put(_parsed("third.py", "third"))
                 raise RuntimeError("stop batch")
 
-        observer = sqlite3.connect(cache_path)
-        cached_paths = {
-            row[0] for row in observer.execute("SELECT rel_path FROM parse_cache").fetchall()
-        }
-        assert cached_paths == {"first.py", "second.py"}
-        observer.close()
+        assert _cached_paths(cache_path) == {"first.py", "second.py"}
         cache.close()
 
     def test_batch_writes_rolls_back_tail_on_interrupt(self, tmp_path):
@@ -183,16 +129,11 @@ class TestExtractionCache:
 
         with pytest.raises(KeyboardInterrupt):
             with cache.batch_writes():
-                cache.put(self._parsed("interrupted.py", "interrupted"))
+                cache.put(_parsed("interrupted.py", "interrupted"))
                 raise KeyboardInterrupt
 
-        cache.put(self._parsed("after.py", "after"))
-        observer = sqlite3.connect(cache_path)
-        cached_paths = {
-            row[0] for row in observer.execute("SELECT rel_path FROM parse_cache").fetchall()
-        }
-        assert cached_paths == {"after.py"}
-        observer.close()
+        cache.put(_parsed("after.py", "after"))
+        assert _cached_paths(cache_path) == {"after.py"}
         cache.close()
 
     def test_batch_writes_rolls_back_when_tail_commit_fails(self, tmp_path):
@@ -209,7 +150,7 @@ class TestExtractionCache:
         cache.conn = FailingCommitConnection()
         with pytest.raises(sqlite3.OperationalError, match="injected commit failure"):
             with cache.batch_writes():
-                cache.put(self._parsed("failed.py", "failed"))
+                cache.put(_parsed("failed.py", "failed"))
 
         assert real_connection.in_transaction is False
         cache.conn = real_connection
@@ -239,11 +180,9 @@ class TestExtractionCache:
     def test_put_outside_batch_is_immediately_durable(self, tmp_path):
         cache_path = tmp_path / "cache.db"
         cache = ExtractionCache(cache_path)
-        cache.put(self._parsed("test.py", "abc123"))
+        cache.put(_parsed("test.py", "abc123"))
 
-        observer = sqlite3.connect(cache_path)
-        assert observer.execute("SELECT COUNT(*) FROM parse_cache").fetchone()[0] == 1
-        observer.close()
+        assert _cached_paths(cache_path) == {"test.py"}
         cache.close()
 
 
