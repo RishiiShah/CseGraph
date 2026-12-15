@@ -210,6 +210,88 @@ python -m tools.benchmarks.competitor_lookup --per-repo 150 --cgc-max-files 1400
   --repos sandbox/requests ... --js-repos ... --rust-repos ... --java-repos ... --go-repos ...
 ```
 
+## Agent adoption: do agents use the installed tool? (2.3.0)
+
+`tools/benchmarks/agent_adoption.py`, measured 2026-12-15 with Claude Code
+2.1.347 in `claude -p` on the logged-in plan, Haiku and Sonnet. The suites were django
+(`slugify-nfkc`, `rename-camel-case`, `get-text-list-or`) and click_hard (`envvar-split`,
+`star-args-order`, `join-options-count`). Each task ran 3 times per arm and model: 36 runs
+per arm, 252 runs in total.
+
+Unlike the agent pilot below, the harness adds nothing to the prompt. Each arm runs the tool's
+own installer in a throwaway copy of the repository. The agent sees only that arm's MCP servers
+(`--strict-mcp-config`).
+
+- `csegraph`: CseGraph 2.3.0, `csegraph index` and `csegraph install --platform claude-code`.
+- `codegraph`: codegraph 1.6.7, `codegraph init` and `codegraph install --target claude
+  --location local`. The installer adds `alwaysLoad`, an auto-allow rule, and a
+  UserPromptSubmit hook that adds 725 to 9,223 characters of context to every prompt.
+- `codegraph_nohook`: the same without the hook.
+- `graphify`: Graphify 0.9.129, `graphify update` and `graphify install --platform claude`.
+  The installer writes a skill and a CLAUDE.md rule; Graphify has no MCP server.
+- `csegraph_alwaysload` and `csegraph_hook`: unreleased prototypes, one change each on top
+  of `csegraph`. The first adds `alwaysLoad: true` to `.mcp.json`. The second adds a
+  UserPromptSubmit hook (`tools/benchmarks/csegraph_prompt_hook.py`) that injects
+  `csegraph context` output for the prompt (749 to 902 characters in these runs).
+
+A run uses the tool when the agent calls one of the tool's MCP tools, runs its executable, or
+loads its skill. Shell commands that only mention the index directory, such as
+`grep --exclude-dir=.codegraph`, do not count. Hook context is what the prompt hook printed,
+logged by the harness, because stream-json does not report UserPromptSubmit hooks.
+
+| Arm | Runs using the tool | Tool calls per run | Hook context | Hidden tests | Turns (Haiku / Sonnet) | Context tokens per run (Haiku / Sonnet) |
+|---|---:|---:|---:|---:|---:|---:|
+| plain | — | — | — | 36/36 | 9.2 / 6.1 | 556k / 218k |
+| csegraph | 31/36 | 1.36 | — | 36/36 | 10.4 / 7.1 | 671k / 289k |
+| codegraph | 14/36 | 0.39 | 36/36 | 36/36 | 7.8 / 5.3 | 563k / 228k |
+| codegraph_nohook | 20/36 | 0.64 | — | 36/36 | 8.4 / 5.9 | 570k / 241k |
+| graphify | 0/36 | 0 | — | 36/36 | 10.1 / 6.5 | 575k / 233k |
+| csegraph_alwaysload | 35/36 | 1.39 | — | 36/36 | 10.1 / 6.3 | 674k / 255k |
+| csegraph_hook | 25/36 | 0.83 | 36/36 | 36/36 | 9.3 / 6.9 | 557k / 272k |
+
+Per model, CseGraph was used in 14/18 Haiku runs and 17/18 Sonnet runs, and codegraph's
+agent called it in 10/18 and 4/18. Context tokens include cached tokens. Over the 12 model and
+task cells, the median ratio of context tokens to `plain` was 1.18 for `csegraph`, 0.99 for
+`codegraph`, 0.97 for `codegraph_nohook`, 1.06 for `graphify`, 1.19 for
+`csegraph_alwaysload`, and 1.04 for `csegraph_hook`.
+
+Findings:
+
+- Every arm passed every hidden test (252/252). These tasks do not show that any tool helps
+  an agent finish work; they show only use and cost.
+- Agents call CseGraph more often than codegraph or Graphify. Its CLAUDE.md block is what
+  makes the difference. In the agent pilot below, the MCP server alone, without that block,
+  was called in 0 to 2 of 6 to 15 runs.
+- No agent ran Graphify in 36 runs. Agents excluded `graphify-out/` from grep but never
+  ran `graphify` or loaded its skill.
+- codegraph's hook supplies context in every run, so its agent needs fewer turns (median 0.8
+  fewer than `plain`) and costs about the same as `plain`.
+- CseGraph's tools are deferred, so in 31 of 36 runs the agent spent a `ToolSearch` call
+  loading their schemas first. With `alwaysLoad` that dropped to 0 of 36, use rose from 31 to
+  35, and the median turn difference from `plain` fell from +0.7 to 0. Context tokens did not
+  fall (median ratio 1.19).
+- The CseGraph prompt-hook prototype cut Haiku context from 671k to 557k but not Sonnet's
+  (272k against 289k), and it still needed `ToolSearch` in 26 runs. On a vague question in a
+  smoke test, `csegraph context` on the raw prompt returned `ambiguous` with wrong candidates;
+  codegraph's hook found the right symbol for the same prompt.
+- A `csegraph_context` result is smaller than a `codegraph_explore` result (median 4,053
+  against 15,622 characters). CseGraph runs took about 6 seconds longer than `plain` on both
+  models. The Stop hook's `csegraph refresh` takes 1.1 s on django with no change and 3.7 s
+  after an edit, and each `context` call takes about 1 s; together these account for part
+  of the difference.
+
+Limits: 3 repeats on 6 small tasks in two Python repositories, one agent (Claude Code), and
+a ceiling on pass rates. Prototype arms ran after the others, in a separate batch. Differences in context
+tokens within about 20% are within the spread seen between cells (for example, `csegraph`
+ranged from 0.91 to 2.05 times `plain`).
+
+Rerun (prototype arms are opt-in through `--arms`):
+
+```bash
+python -m tools.benchmarks.agent_adoption --suite django --repeats 3 --models haiku sonnet \
+  --csegraph PATH --codegraph PATH --graphify PATH
+```
+
 ## Earlier comparison (2.1.1, 2026-12-03)
 
 
