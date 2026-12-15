@@ -24,6 +24,8 @@ _LEXICAL_TRIGGER_NAMES = (
     "lexical_documents_ad",
     "lexical_documents_au",
 )
+# Relations whose edge is created while writing the target's file, not the source's.
+_TARGET_OWNED_RELATIONS = ("tested_by", "decorates")
 
 
 class ProjectIndex:
@@ -485,9 +487,19 @@ class ProjectIndex:
         node_ids = [file_id, *symbol_ids]
         placeholders = ",".join("?" for _ in node_ids)
 
+        # An edge belongs to the file whose parse creates it, and only that file's edges are
+        # rebuilt when it is written again. Most relations are created by their source's file;
+        # `tested_by` and `decorates` are created by their target's (the test, the decorated
+        # function). Deleting those by source lost every one whose target file was not
+        # re-parsed.
+        reverse = ",".join("?" for _ in _TARGET_OWNED_RELATIONS)
         self.conn.execute(
-            f"DELETE FROM edges WHERE source IN ({placeholders})",
-            node_ids,
+            f"DELETE FROM edges WHERE source IN ({placeholders}) AND relation NOT IN ({reverse})",
+            [*node_ids, *_TARGET_OWNED_RELATIONS],
+        )
+        self.conn.execute(
+            f"DELETE FROM edges WHERE target IN ({placeholders}) AND relation IN ({reverse})",
+            [*node_ids, *_TARGET_OWNED_RELATIONS],
         )
         if remove_incoming:
             self.conn.execute(
@@ -517,6 +529,18 @@ class ProjectIndex:
                 WHERE target IN ({placeholders})
                   AND NOT EXISTS (
                       SELECT 1 FROM symbols WHERE symbols.id = edges.target
+                  )
+                """,
+                tuple(batch),
+            )
+            # Target-owned edges outlive a refresh of their source's file, so one whose source
+            # symbol was removed is dropped here.
+            self.conn.execute(
+                f"""
+                DELETE FROM edges
+                WHERE source IN ({placeholders})
+                  AND NOT EXISTS (
+                      SELECT 1 FROM symbols WHERE symbols.id = edges.source
                   )
                 """,
                 tuple(batch),

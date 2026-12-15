@@ -6,6 +6,14 @@ All notable changes to CseGraph are recorded here.
 
 ### Fixed
 
+- `refresh` no longer loses `tested_by` and `decorates` edges. These edges are created while
+  writing the test's or the decorated function's file, but refresh deleted them through the
+  file they start from, so refreshing `app.py` dropped every edge from it to tests that were not
+  re-parsed (for example beyond the 50-dependent limit). Measured by editing 8 files in each of
+  10 repositories and comparing with a fresh index (`tools/benchmarks/refresh_consistency.py`):
+  48 of 80 refreshes matched before, 80 of 80 now; the losses were 8,008 `tested_by` and 1,728
+  `decorates` edges summed over the refreshes. The bug was present in 2.1.1, 2.2.0, and 2.3.0.
+  Run `csegraph index` once to rebuild an index that was refreshed with an earlier version.
 - The release indexing gate compares the median of 30 cold indexes per tree and fixture, run in
   alternating rounds, instead of one timing each. The one-sample gate failed 2.2.0 and 2.3.0 on
   noise. Measured locally, the median gate failed 0 of 30 runs without a regression and caught
