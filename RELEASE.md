@@ -72,9 +72,30 @@ PY
 ```
 
 Publish to PyPI only from the GitHub release workflow using trusted publishing.
-The first v2 release records the adaptive release report as the historical
-indexing baseline when no earlier v2 tag exists. Later v2 releases compare
-indexing measurements against the previous v2 tag.
+
+## Indexing regression gate
+
+Each release, and each pull request's benchmark job, compares indexing speed with the previous
+v2 tag (`tools/indexing_regression_gate.py`). For each fixture it times 30 cold indexes of each
+tree, the two trees in six alternating rounds in separate processes after two discarded warm-up
+runs, and fails when the candidate's median is more than 10% above the baseline's. The first v2
+release has no earlier tag and skips the gate.
+
+The previous gate compared one timing per fixture and failed 2.2.0 and 2.3.0 on noise: a fixture
+indexes in about 45 ms, and the same version's median varied about 20% between rounds. Measured
+on an Apple M4 (2026-12-15), the median gate:
+
+| Comparison | Gate runs | Failed | Median ratios seen |
+|---|---:|---:|---|
+| 2.2.0 against itself | 20 | 0 | 0.992 to 1.038 |
+| 2.2.0 against 2.3.0 (no real regression) | 10 | 0 | 0.992 to 1.015 |
+| simulated 15% slowdown | 10 | 10 (19 of 20 fixtures) | 1.029 to 1.225 |
+| simulated 20% slowdown | 10 | 10 (20 of 20 fixtures) | 1.186 to 1.242 |
+
+The old one-sample rule, applied to the same samples, failed 3% of fixture comparisons of 2.2.0
+against itself and caught 76% of the 15% slowdowns. If the gate fails, run it locally against a
+worktree of the previous tag (`git worktree add /tmp/base vX.Y.Z`, then
+`python tools/indexing_regression_gate.py --baseline-root /tmp/base`) before changing code.
 
 ## VS Code Extension
 

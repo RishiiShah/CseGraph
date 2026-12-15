@@ -358,6 +358,15 @@ jobs:
           python tools/run_context_scope_benchmark.py --fail-on-gates --output benchmark_results/context_scope_auto.json
           python tools/run_context_scope_benchmark.py --source-mode always --fail-on-gates --output benchmark_results/context_scope_always.json
 
+      - name: Compare indexing speed with the latest release
+        run: |
+          git fetch --quiet --depth=1 origin "refs/tags/v2.*:refs/tags/v2.*"
+          latest=$(git tag --list "v2.*" --sort=-version:refname | head -1)
+          baseline=$(mktemp -d)
+          git worktree add --detach "$baseline" "$latest"
+          echo "Indexing baseline: $latest"
+          python tools/indexing_regression_gate.py --baseline-root "$baseline" \
+            --output benchmark_results/indexing_gate.json
       - name: Run adaptive retrieval PR gates
         run: |
           python tools/run_adaptive_retrieval_benchmark.py \
@@ -377,6 +386,7 @@ jobs:
             benchmark_results/adaptive_pr.json
             benchmark_results/context_scope_auto.json
             benchmark_results/context_scope_always.json
+            benchmark_results/indexing_gate.json
           if-no-files-found: error
 
   vscode:

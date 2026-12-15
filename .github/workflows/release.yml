@@ -97,20 +97,6 @@ jobs:
               fh.write(f"root={previous_root}\n")
           PY
 
-      - name: Run adaptive release baseline
-        if: steps.previous_release.outputs.available == 'true'
-        working-directory: ${{ steps.previous_release.outputs.root }}
-        env:
-          PYTHONPATH: ${{ steps.previous_release.outputs.root }}
-        run: |
-          python tools/run_adaptive_retrieval_benchmark.py \
-            --corpus nightly \
-            --modes cold,warm \
-            --warm-runs 2 \
-            --pyright required \
-            --output "$GITHUB_WORKSPACE/benchmark_results/adaptive_release_baseline.json" \
-            --fail-on-gates
-
       - name: Run adaptive release evaluation
         id: adaptive_release
         continue-on-error: true
@@ -148,45 +134,21 @@ jobs:
 
       - name: Enforce indexing regression gate
         if: steps.previous_release.outputs.available == 'true'
+        # Median of 30 cold indexes per tree and fixture, the two trees in alternating rounds.
+        # The single-sample gate it replaces failed 2.2.0 and 2.3.0 on noise; see
+        # tools/indexing_regression_gate.py and docs/benchmarks.md for its measured error rates.
         run: |
-          python - <<'PY'
-          import json
-          from pathlib import Path
+          python tools/indexing_regression_gate.py \
+            --baseline-root "${{ steps.previous_release.outputs.root }}" \
+            --output benchmark_results/indexing_gate.json
 
-          baseline = json.loads(
-              Path("benchmark_results/adaptive_release_baseline.json").read_text(encoding="utf-8")
-          )
-          candidate = json.loads(
-              Path("benchmark_results/adaptive_release.json").read_text(encoding="utf-8")
-          )
-
-          def repo_index_ms(report: dict) -> dict[str, float]:
-              values: dict[str, float] = {}
-              for task in report.get("tasks", []):
-                  if task.get("status") != "measured":
-                      continue
-                  repo = str(task.get("repo") or "")
-                  if repo and repo not in values:
-                      values[repo] = float(task["index_ms"])
-              return values
-
-          baseline_index_ms = repo_index_ms(baseline)
-          candidate_index_ms = repo_index_ms(candidate)
-          shared_repos = sorted(set(baseline_index_ms) & set(candidate_index_ms))
-          if not shared_repos:
-              raise SystemExit("No shared repositories were measured for the regression gate.")
-
-          failures = []
-          for repo in shared_repos:
-              base = baseline_index_ms[repo]
-              current = candidate_index_ms[repo]
-              if current > base * 1.10:
-                  failures.append(
-                      f"{repo}: {current:.3f}ms exceeds 110% of baseline {base:.3f}ms"
-                  )
-          if failures:
-              raise SystemExit("Indexing regression gate failed:\n" + "\n".join(failures))
-          PY
+      - name: Upload indexing gate report
+        if: always() && steps.previous_release.outputs.available == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: indexing-regression-gate
+          path: benchmark_results/indexing_gate.json
+          if-no-files-found: warn
 
       - name: Build wheel and sdist
         run: python -m build
