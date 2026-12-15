@@ -2,6 +2,17 @@
 
 All notable changes to CseGraph are recorded here.
 
+## Unreleased
+
+### Fixed
+
+- The release indexing gate compares the median of 30 cold indexes per tree and fixture, run in
+  alternating rounds, instead of one timing each. The one-sample gate failed 2.2.0 and 2.3.0 on
+  noise. Measured locally, the median gate failed 0 of 30 runs without a regression and caught
+  every simulated 15% and 20% slowdown (`RELEASE.md`). Pull requests now run the same gate
+  against the latest release in the benchmark job, and the release no longer re-runs the whole
+  adaptive benchmark on the previous tag only to time it.
+
 ## 2.3.0
 
 ### Upgrading from 2.2.0
