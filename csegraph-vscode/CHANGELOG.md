@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.3.1
+
+- Aligned the extension release with CseGraph CLI 2.3.1.
+
 ## 2.3.0
 
 - Aligned the extension release with CseGraph CLI 2.3.0.
