@@ -10,7 +10,7 @@ import csegraph
 import csegraph._cli
 import csegraph._core
 
-EXPECTED_VERSION = "2.2.0"
+EXPECTED_VERSION = "2.3.0"
 
 
 def _project_version(path: Path) -> str:
