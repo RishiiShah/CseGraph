@@ -2,7 +2,13 @@
 
 All notable changes to CseGraph are recorded here.
 
-## Unreleased
+## 2.3.1
+
+### Upgrading from 2.3.0
+
+- Run `csegraph index` once if you used `refresh` with an earlier version, to restore
+  `tested_by` and `decorates` edges it dropped.
+- Run `csegraph install --platform claude-code` again to add `alwaysLoad` to `.mcp.json`.
 
 ### Changed
 

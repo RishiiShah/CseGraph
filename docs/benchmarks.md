@@ -153,7 +153,7 @@ index's payload (369 of 452 MB) was the `candidate_targets` column of `edge_occu
 ambiguous call stored the full list of definitions of its name, so each of scikit-learn's
 44,102 ambiguous calls such as `.fit()` repeated a list of about 300 ids (up to 25 KB). The
 only reader acts on a single candidate and skips any list of two or more, so CseGraph now
-stores two (unreleased; see the changelog). With identical edges, occurrences, and symbols
+stores two (since 2.3.0). With identical edges, occurrences, and symbols
 (checked by hashing every other column):
 
 | Repository | Index on disk | Peak memory | Index time |
@@ -167,7 +167,7 @@ another 3 to 6% of the file (the hash key leaves pages about two-thirds full) an
 second on django, but it added 36 to 90 MB of peak memory, so it was not kept. Parsing in
 parallel is the remaining lever for index time.
 
-### After the comparison: Go receiver types (unreleased)
+### After the comparison: Go receiver types (2.3.0)
 
 The Go gap to codegraph was mostly receivers whose type the source states indirectly. Of the
 Go callers codegraph found and CseGraph missed, classified by how the receiver was declared:
@@ -229,8 +229,9 @@ own installer in a throwaway copy of the repository. The agent sees only that ar
 - `codegraph_nohook`: the same without the hook.
 - `graphify`: Graphify 0.9.129, `graphify update` and `graphify install --platform claude`.
   The installer writes a skill and a CLAUDE.md rule; Graphify has no MCP server.
-- `csegraph_alwaysload` and `csegraph_hook`: unreleased prototypes, one change each on top
-  of `csegraph`. The first adds `alwaysLoad: true` to `.mcp.json`. The second adds a
+- `csegraph_alwaysload` and `csegraph_hook`: prototypes, one change each on top of
+  `csegraph`. The first adds `alwaysLoad: true` to `.mcp.json`; `csegraph install` does this
+  since 2.3.1. The second adds a
   UserPromptSubmit hook (`tools/benchmarks/csegraph_prompt_hook.py`) that injects
   `csegraph context` output for the prompt (749 to 902 characters in these runs).
 
