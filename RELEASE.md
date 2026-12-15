@@ -83,7 +83,7 @@ release has no earlier tag and skips the gate.
 
 The previous gate compared one timing per fixture and failed 2.2.0 and 2.3.0 on noise: a fixture
 indexes in about 45 ms, and the same version's median varied about 20% between rounds. Measured
-on an Apple M4 (2026-12-15), the median gate:
+on an Apple M4 and on GitHub's `ubuntu-latest` runners (2026-12-15), the median gate:
 
 | Comparison | Gate runs | Failed | Median ratios seen |
 |---|---:|---:|---|
@@ -91,6 +91,7 @@ on an Apple M4 (2026-12-15), the median gate:
 | 2.2.0 against 2.3.0 (no real regression) | 10 | 0 | 0.992 to 1.015 |
 | simulated 15% slowdown | 10 | 10 (19 of 20 fixtures) | 1.029 to 1.225 |
 | simulated 20% slowdown | 10 | 10 (20 of 20 fixtures) | 1.186 to 1.242 |
+| GitHub runner, PR #76 against v2.3.0 (same indexing code) | 5 | 0 | 0.990 to 1.050 |
 
 The old one-sample rule, applied to the same samples, failed 3% of fixture comparisons of 2.2.0
 against itself and caught 76% of the 15% slowdowns. If the gate fails, run it locally against a
