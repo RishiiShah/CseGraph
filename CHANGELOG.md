@@ -2,7 +2,13 @@
 
 All notable changes to CseGraph are recorded here.
 
-## Unreleased
+## 2.3.0
+
+### Upgrading from 2.2.0
+
+- Run `csegraph index` once. The index schema is unchanged (`csegraph-sqlite-v13`) and an
+  existing index keeps working, but a rebuild picks up the new Go call edges and shrinks the
+  index (an ambiguous call now stores two candidates instead of every definition).
 
 ### Changed
 
