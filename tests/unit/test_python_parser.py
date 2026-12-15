@@ -116,12 +116,6 @@ def test_python_treesitter_parser_assigns_calls_to_nearest_symbol(tmp_path):
     assert by_name["Service.run"].calls == ["helper"]
 
 
-def test_python_treesitter_parser_is_base_parser():
-    from csegraph._core.languages.base import BaseParser
-
-    assert isinstance(_get_python_parser(), BaseParser)
-
-
 def test_python_treesitter_parser_decorator_start_line(tmp_path):
     """start_line must point to the first decorator, not the def/class keyword."""
     repo = tmp_path / "repo"

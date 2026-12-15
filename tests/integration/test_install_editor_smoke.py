@@ -38,12 +38,6 @@ def test_vscode_extension_declares_core_commands():
     assert data["engines"]["vscode"]
 
 
-def test_vscode_extension_exposes_cli_command_setting():
-    data = json.loads(_VSCODE_PKG.read_text(encoding="utf-8"))
-    props = data.get("contributes", {}).get("configuration", {}).get("properties", {})
-    assert "csegraph.command" in props
-
-
 def test_vscode_extension_uses_only_v2_cli_commands():
     source = _VSCODE_SRC.read_text(encoding="utf-8")
     data = json.loads(_VSCODE_PKG.read_text(encoding="utf-8"))

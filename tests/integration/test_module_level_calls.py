@@ -151,50 +151,59 @@ def _lib(name: str, kind: str = "function") -> str:
 USE_FILE = file_node_id("use.py")
 
 
+@pytest.fixture()
+def edges(tmp_path: Path) -> dict[tuple[str, str], tuple[float, str]]:
+    return _edges(tmp_path)
+
+
 @pytest.mark.parametrize(
-    "name",
-    ["helper_plain", "helper_main_block", "helper_try", "helper_loop"],
+    "target",
+    [
+        _lib("helper_plain"),
+        _lib("helper_main_block"),
+        _lib("helper_try"),
+        _lib("helper_loop"),
+        "symbol::use.py::function::local_target",
+    ],
+    ids=["plain", "main-block", "try", "loop", "same-file-target"],
 )
-def test_top_level_calls_belong_to_the_file(tmp_path: Path, name: str) -> None:
-    assert (USE_FILE, _lib(name)) in _edges(tmp_path)
+def test_top_level_calls_belong_to_the_file(edges, target: str) -> None:
+    assert (USE_FILE, target) in edges
 
 
-def test_call_to_a_function_defined_in_the_same_file_belongs_to_the_file(tmp_path: Path) -> None:
-    assert (USE_FILE, "symbol::use.py::function::local_target") in _edges(tmp_path)
+@pytest.mark.parametrize(
+    ("name", "owner"),
+    [
+        ("helper_in_function", "symbol::use.py::function::uses_function"),
+        ("helper_nested", None),
+        ("helper_in_class_body", "symbol::use.py::class::Holder"),
+        ("helper_decorator", "symbol::use.py::function::decorated"),
+    ],
+    ids=["function", "nested-function", "class-body", "decorator"],
+)
+def test_calls_owned_by_a_symbol_are_not_also_recorded_on_the_file(
+    edges, name: str, owner: str | None
+) -> None:
+    assert (USE_FILE, _lib(name)) not in edges
+    if owner is not None:
+        assert (owner, _lib(name)) in edges
 
 
-def test_calls_inside_functions_are_not_also_recorded_on_the_file(tmp_path: Path) -> None:
-    edges = _edges(tmp_path)
-    assert (USE_FILE, _lib("helper_in_function")) not in edges
-    assert (USE_FILE, _lib("helper_nested")) not in edges
-    assert ("symbol::use.py::function::uses_function", _lib("helper_in_function")) in edges
-
-
-def test_class_body_calls_stay_with_the_class(tmp_path: Path) -> None:
-    edges = _edges(tmp_path)
-    assert (USE_FILE, _lib("helper_in_class_body")) not in edges
-    assert ("symbol::use.py::class::Holder", _lib("helper_in_class_body")) in edges
-
-
-def test_decorator_calls_are_not_double_counted_on_the_file(tmp_path: Path) -> None:
-    edges = _edges(tmp_path)
-    assert (USE_FILE, _lib("helper_decorator")) not in edges
-    assert ("symbol::use.py::function::decorated", _lib("helper_decorator")) in edges
-
-
-def test_unresolvable_module_level_call_adds_no_edge(tmp_path: Path) -> None:
-    targets = {target for (source, target) in _edges(tmp_path) if source == USE_FILE}
+def test_unresolvable_module_level_call_adds_no_edge(edges) -> None:
+    targets = {target for (source, target) in edges if source == USE_FILE}
     assert not any("nowhere_defined_anywhere" in target for target in targets)
 
 
-def test_module_level_receiver_call_to_a_unique_method_is_inferred(tmp_path: Path) -> None:
-    edges = _edges(tmp_path)
-    key = (USE_FILE, "symbol::lib.py::method::Service.unique_member_xyz")
-    assert edges[key] == (pytest.approx(0.6), "INFERRED")
-
-
-def test_explicit_import_module_level_call_stays_extracted(tmp_path: Path) -> None:
-    assert _edges(tmp_path)[(USE_FILE, _lib("helper_plain"))] == (pytest.approx(1.0), "EXTRACTED")
+@pytest.mark.parametrize(
+    ("target", "expected"),
+    [
+        ("symbol::lib.py::method::Service.unique_member_xyz", (0.6, "INFERRED")),
+        (_lib("helper_plain"), (1.0, "EXTRACTED")),
+    ],
+    ids=["unique-receiver-method-inferred", "explicit-import-extracted"],
+)
+def test_module_level_call_confidence(edges, target: str, expected) -> None:
+    assert edges[(USE_FILE, target)] == (pytest.approx(expected[0]), expected[1])
 
 
 def test_graph_shows_the_calling_file_as_a_caller(tmp_path: Path) -> None:

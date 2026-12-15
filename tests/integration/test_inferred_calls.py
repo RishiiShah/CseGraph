@@ -64,26 +64,30 @@ def _call_edges(db_path: str) -> dict[str, tuple[float, str]]:
     return {str(row["target"]): (row["confidence"], str(row["confidence_tier"])) for row in rows}
 
 
-def test_receiver_call_to_unique_method_is_inferred(tmp_path: Path) -> None:
-    edges = _call_edges(_index(tmp_path))
-    target = "symbol::pkg/tools.py::method::Runner.isolated_filesystem"
-    assert edges[target] == (pytest.approx(0.6), "INFERRED")
+@pytest.fixture()
+def call_edges(tmp_path: Path) -> dict[str, tuple[float, str]]:
+    return _call_edges(_index(tmp_path))
 
 
-def test_re_exported_module_member_call_is_inferred(tmp_path: Path) -> None:
-    edges = _call_edges(_index(tmp_path))
-    assert edges["symbol::pkg/tools.py::function::style"][1] == "INFERRED"
+@pytest.mark.parametrize(
+    ("target", "expected"),
+    [
+        ("symbol::pkg/tools.py::method::Runner.isolated_filesystem", (0.6, "INFERRED")),
+        ("symbol::pkg/tools.py::function::style", (None, "INFERRED")),
+        ("symbol::pkg/tools.py::class::Runner", (1.0, "EXTRACTED")),
+    ],
+    ids=["unique-receiver-method", "re-exported-module-member", "explicit-import"],
+)
+def test_call_confidence_tier(call_edges, target: str, expected) -> None:
+    confidence, tier = call_edges[target]
+    assert tier == expected[1]
+    if expected[0] is not None:
+        assert confidence == pytest.approx(expected[0])
 
 
-def test_explicit_import_call_stays_extracted(tmp_path: Path) -> None:
-    edges = _call_edges(_index(tmp_path))
-    assert edges["symbol::pkg/tools.py::class::Runner"] == (pytest.approx(1.0), "EXTRACTED")
-
-
-def test_common_and_ambiguous_member_names_are_not_inferred(tmp_path: Path) -> None:
-    edges = _call_edges(_index(tmp_path))
-    assert "symbol::pkg/tools.py::method::Runner.get" not in edges
-    assert not any(target.endswith(".shared") for target in edges)
+def test_common_and_ambiguous_member_names_are_not_inferred(call_edges) -> None:
+    assert "symbol::pkg/tools.py::method::Runner.get" not in call_edges
+    assert not any(target.endswith(".shared") for target in call_edges)
 
 
 def test_graph_resolves_bare_method_name(tmp_path: Path) -> None:

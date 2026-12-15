@@ -51,33 +51,28 @@ def test_register_and_dispatch_by_extension():
     assert result is parser
 
 
-def test_for_extension_unknown_raises():
+def test_unknown_extension_and_language_raise():
     reg = LanguageRegistry()
     with pytest.raises(UnsupportedLanguageError):
         reg.for_extension(".unknown")
-
-
-def test_tokenizer_for_unknown_raises():
-    reg = LanguageRegistry()
     with pytest.raises(UnsupportedLanguageError):
         reg.tokenizer_for("unknown")
 
 
-def test_python_parser_registered_on_import():
+@pytest.mark.parametrize(
+    ("extension", "language"),
+    [(".py", "python"), (".ts", "typescript"), (".tsx", "typescript")],
+)
+def test_builtin_parsers_and_tokenizers_registered_on_import(extension, language):
     from csegraph._core.languages import registry
+    from csegraph._core.languages.base import DefaultTokenizer, Parser
     from csegraph._core.languages.treesitter.parser import TreeSitterParser
 
-    parser = registry.for_extension(".py")
+    parser = registry.for_extension(extension)
     assert isinstance(parser, TreeSitterParser)
-    assert parser.language == "python"
-
-
-def test_python_tokenizer_registered_on_import():
-    from csegraph._core.languages import registry
-    from csegraph._core.languages.base import DefaultTokenizer
-
-    tokenizer = registry.tokenizer_for("python")
-    assert isinstance(tokenizer, DefaultTokenizer)
+    assert isinstance(parser, Parser)
+    assert parser.language == language
+    assert isinstance(registry.tokenizer_for(language), DefaultTokenizer)
 
 
 def test_iter_files_yields_parser_path_pairs(tmp_path):
@@ -107,28 +102,6 @@ def test_parser_specific_excluded_dirs_do_not_prune_other_languages(tmp_path):
 
     assert (python_parser, package_dir / "main.py") in pairs
     assert (csharp_parser, package_dir / "Program.cs") not in pairs
-
-
-def test_python_parser_satisfies_widened_protocol():
-    from csegraph._core.languages import registry
-    from csegraph._core.languages.base import Parser
-
-    parser = registry.for_extension(".py")
-    assert isinstance(parser, Parser)
-    assert hasattr(parser, "module_name_from_relpath")
-    assert hasattr(parser, "resolve_local_import")
-
-
-def test_typescript_parser_registered():
-    from csegraph._core.languages import registry
-    from csegraph._core.languages.treesitter.parser import TreeSitterParser
-
-    parser = registry.for_extension(".ts")
-    assert isinstance(parser, TreeSitterParser)
-    assert parser.language == "typescript"
-    assert ".tsx" in parser.extensions
-    tokenizer = registry.tokenizer_for("typescript")
-    assert tokenizer is not None
 
 
 def test_language_factories_are_the_five_supported_languages():

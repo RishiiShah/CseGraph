@@ -76,8 +76,17 @@ def edges(tmp_path: Path) -> dict[str, set[str]]:
     return result
 
 
-def test_bare_and_this_calls_reach_the_enclosing_class(edges) -> None:
-    assert {"Pool.helper", "Pool.fresh"} <= edges["Pool.run"]
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("Pool.run", {"Pool.helper", "Pool.fresh"}),
+        ("User.usesRepo", {"Pool.threads", "Pool.make"}),
+        ("User", {"Pool.make"}),
+    ],
+    ids=["bare-and-this-calls", "written-receiver-type-and-static", "field-initializer"],
+)
+def test_calls_are_linked(edges, source, expected) -> None:
+    assert expected <= edges[source]
 
 
 def test_a_jdk_receiver_is_not_linked_to_a_repo_method_of_the_same_name(edges) -> None:
@@ -88,12 +97,3 @@ def test_a_jdk_receiver_is_not_linked_to_a_repo_method_of_the_same_name(edges) -
 
 def test_a_static_call_on_an_external_type_is_not_linked(edges) -> None:
     assert "Pool.make" not in edges.get("User.usesJdk", set())
-
-
-def test_a_receiver_with_a_written_type_reaches_that_types_method(edges) -> None:
-    assert "Pool.threads" in edges["User.usesRepo"]
-    assert "Pool.make" in edges["User.usesRepo"], "Pool.make() names the type"
-
-
-def test_the_field_initializer_call_belongs_to_the_class(edges) -> None:
-    assert "Pool.make" in edges["User"]

@@ -17,12 +17,9 @@ from csegraph._core.index.refresh_plan import _read_refresh_impact
 from csegraph._core.index.repository import ProjectIndex
 from csegraph._core.index.services import IndexService, RefreshService
 from csegraph._core.languages.registry import registry
+from csegraph._core.retrieval.freshness.git_state import _checkpoint_git_state, _git_head_state
 from csegraph._core.retrieval.freshness.lease import RefreshLease
-from csegraph._core.retrieval.freshness.scan import (
-    _checkpoint_git_state,
-    _detect_changed_paths,
-    _git_head_state,
-)
+from csegraph._core.retrieval.freshness.scan import _detect_changed_paths
 from csegraph._core.retrieval.impact_context import (
     IMPACT_CONTEXT_TOKEN_BUDGET,
     build_impact_context,

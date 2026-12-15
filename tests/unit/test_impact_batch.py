@@ -6,11 +6,57 @@ import pytest
 
 from csegraph._core.index.repository import ProjectIndex
 from csegraph._core.index.services import IndexService
-from csegraph._core.retrieval.adaptive_expansion import (
-    _expand_impact,
-    _unique_reference_candidates,
-)
+from csegraph._core.retrieval.adaptive_discovery import _binding_target_ids, _symbol_ids_in_file
+from csegraph._core.retrieval.adaptive_expansion import _expand_impact
 from csegraph._core.retrieval.impact_batch import ImpactBatch, _NameIndex
+
+
+def _unique_reference_candidates(
+    index: ProjectIndex,
+    name: str,
+    source_file_id: str,
+) -> list[str]:
+    """Resolve a weak dynamic reference only when one canonical target remains."""
+
+    if not name:
+        return []
+    local = _symbol_ids_in_file(index, source_file_id, name)
+    if local:
+        return local if len(local) > 1 else [local[0]]
+
+    binding_rows = index.conn.execute(
+        """
+        SELECT file_id, local_name, imported_name, qualified_name,
+               resolved_file_id, resolved_symbol_id
+        FROM import_bindings
+        WHERE file_id = ? AND LOWER(local_name) = LOWER(?)
+        ORDER BY start_line, local_name
+        LIMIT 8
+        """,
+        (source_file_id, name),
+    ).fetchall()
+    bound: set[str] = set()
+    for binding in binding_rows:
+        bound.update(_binding_target_ids(index, dict(binding), visited=set(), depth=0))
+    if bound:
+        return sorted(bound)
+    return _exact_symbol_name_candidates(index, name)
+
+
+def _exact_symbol_name_candidates(index: ProjectIndex, name: str) -> list[str]:
+    rows = index.conn.execute(
+        """
+        SELECT s.id
+        FROM symbols AS s
+        JOIN files AS f ON f.id = s.file_id
+        WHERE LOWER(s.name) = LOWER(?)
+           OR LOWER(s.name) LIKE '%.' || LOWER(?)
+        ORDER BY f.path, s.start_line
+        LIMIT 2
+        """,
+        (name, name),
+    ).fetchall()
+    return [str(row["id"]) for row in rows]
 
 
 @pytest.fixture

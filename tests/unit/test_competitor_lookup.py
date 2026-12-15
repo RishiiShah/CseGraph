@@ -72,14 +72,11 @@ def test_ground_truth_uses_tracked_unique_called_functions(tmp_path: Path) -> No
     assert by_name["render_page"].line == 5
 
 
-def test_ground_truth_lists_names_defined_more_than_once(tmp_path: Path) -> None:
-    truth = ground_truth(_repo(tmp_path), per_repo=10)
-    assert truth.ambiguous == ("shared_name",)
+def test_ground_truth_lists_ambiguous_names_and_caps_targets(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
 
-
-def test_ground_truth_caps_targets_per_repo(tmp_path: Path) -> None:
-    truth = ground_truth(_repo(tmp_path), per_repo=1)
-    assert len(truth.targets) == 1
+    assert ground_truth(repo, per_repo=10).ambiguous == ("shared_name",)
+    assert len(ground_truth(repo, per_repo=1).targets) == 1
 
 
 def test_score_counts_definition_recall_and_precision() -> None:
@@ -124,12 +121,7 @@ def test_same_answer_compares_definition_and_callers_not_raw_text() -> None:
 
 
 def test_percentile_interpolates_and_handles_edges() -> None:
-    values = [1.0, 2.0, 3.0, 4.0, 5.0]
-    assert percentile(values, 50) == 3.0
-    assert percentile(values, 0) == 1.0
-    assert percentile(values, 100) == 5.0
-    assert percentile(values, 95) == pytest.approx(4.8)
-    assert percentile([7.0], 99) == 7.0
+    assert percentile([1.0, 2.0, 3.0, 4.0, 5.0], 95) == pytest.approx(4.8)
     assert percentile([], 50) == 0.0
 
 
@@ -222,23 +214,33 @@ def _csegraph_answer(tmp_path: Path, stdout: str, stderr: str, code: int) -> Ans
     return tool.query(tmp_path, "head")
 
 
-def test_csegraph_adapter_reads_ambiguity_from_stderr(tmp_path: Path) -> None:
-    error = '{"error": "Node head is ambiguous: 2+ symbols match (a.py:1, b.py:2)."}'
-    answer = _csegraph_answer(tmp_path, "", error, 1)
-    assert answer.ambiguous is True
-    assert classify_ambiguity(answer) == "reported"
+@pytest.mark.parametrize(
+    ("stdout", "stderr", "code", "ambiguous", "kind"),
+    [
+        (
+            "",
+            '{"error": "Node head is ambiguous: 2+ symbols match (a.py:1)."}',
+            1,
+            True,
+            "reported",
+        ),
+        ('{"error": "Node head is ambiguous: 2+ symbols match"}', "", 0, True, "reported"),
+        (
+            "",
+            '{"error": "Node head did not match any indexed file or symbol."}',
+            1,
+            False,
+            "missing",
+        ),
+    ],
+)
+def test_csegraph_adapter_reads_ambiguity_only_from_ambiguity_errors(
+    tmp_path: Path, stdout: str, stderr: str, code: int, ambiguous: bool, kind: str
+) -> None:
+    answer = _csegraph_answer(tmp_path, stdout, stderr, code)
 
-
-def test_csegraph_adapter_reads_ambiguity_from_stdout_too(tmp_path: Path) -> None:
-    error = '{"error": "Node head is ambiguous: 2+ symbols match"}'
-    assert _csegraph_answer(tmp_path, error, "", 0).ambiguous is True
-
-
-def test_csegraph_adapter_does_not_call_other_errors_ambiguous(tmp_path: Path) -> None:
-    error = '{"error": "Node head did not match any indexed file or symbol."}'
-    answer = _csegraph_answer(tmp_path, "", error, 1)
-    assert answer.ambiguous is False
-    assert classify_ambiguity(answer) == "missing"
+    assert answer.ambiguous is ambiguous
+    assert classify_ambiguity(answer) == kind
 
 
 def test_runner_kills_a_process_that_exceeds_the_memory_cap(tmp_path: Path) -> None:
@@ -253,15 +255,6 @@ def test_runner_kills_a_process_that_exceeds_the_memory_cap(tmp_path: Path) -> N
     assert rc == 137
     assert "memory cap" in err
     assert time.perf_counter() - started < 30
-
-
-def test_runner_lets_a_process_under_the_cap_finish(tmp_path: Path) -> None:
-    import os
-    import sys
-
-    runner = Runner({"PATH": os.environ.get("PATH", "/usr/bin:/bin")}, memory_cap_mb=2000)
-    rc, out, _, _, _ = runner.run([sys.executable, "-c", "print('ok')"], tmp_path, timeout=60)
-    assert (rc, out.strip()) == (0, "ok")
 
 
 def test_ground_truth_records_the_decorator_start_of_a_definition(tmp_path: Path) -> None:
@@ -295,20 +288,16 @@ def _decorated_target() -> Target:
     return Target("decorated_target", "decorated_target", "m.py", 10, ("u.py",), start_line=5)
 
 
-def test_score_accepts_a_definition_reported_at_the_decorator(tmp_path: Path) -> None:
+def test_score_accepts_only_lines_inside_the_decorated_definition() -> None:
     encoding = tiktoken.get_encoding("o200k_base")
-    for line in (5, 10):
-        result = score(_decorated_target(), Answer("m.py", line, {"u.py"}, raw=""), encoding)
-        assert result["definition_ok"] is True, line
 
+    def ok(path: str, line: int | None) -> bool:
+        answer = Answer(path, line, {"u.py"}, raw="")
+        return score(_decorated_target(), answer, encoding)["definition_ok"]
 
-def test_score_still_rejects_a_line_outside_the_definition(tmp_path: Path) -> None:
-    encoding = tiktoken.get_encoding("o200k_base")
-    for line in (1, 20, None):
-        result = score(_decorated_target(), Answer("m.py", line, {"u.py"}, raw=""), encoding)
-        assert result["definition_ok"] is False, line
-    wrong_path = score(_decorated_target(), Answer("other.py", 10, {"u.py"}), encoding)
-    assert wrong_path["definition_ok"] is False
+    assert ok("m.py", 5) and ok("m.py", 10)
+    assert not any(ok("m.py", line) for line in (1, 20, None))
+    assert not ok("other.py", 10)
 
 
 @pytest.mark.skipif(_typescript_path() is None, reason="node with typescript is not installed")

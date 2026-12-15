@@ -83,36 +83,32 @@ def edges(tmp_path: Path) -> dict[str, set[str]]:
     return _edges(tmp_path)
 
 
-def test_self_and_self_type_calls_reach_the_enclosing_type(edges) -> None:
-    assert {"Pool.helper", "Pool.fresh"} <= edges["Pool.run"]
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("Pool.run", {"Pool.helper", "Pool.fresh"}),
+        ("uses_repo", {"Pool.threads"}),
+        ("uses_repo", {"shout", "tidy"}),
+        ("uses_repo", {"Pool.new"}),
+    ],
+    ids=[
+        "self-and-Self-calls",
+        "unique-repo-method",
+        "free-and-module-path-calls",
+        "repo-type-path",
+    ],
+)
+def test_calls_are_linked(edges, source, expected) -> None:
+    assert expected <= edges[source]
 
 
-def test_a_member_call_named_like_a_std_method_is_not_linked(edges) -> None:
-    assert "Pool.lock" not in edges.get("uses_std", set())
-
-
-def test_a_path_call_on_an_external_type_is_not_linked(edges) -> None:
-    assert "Pool.new" not in edges.get("uses_std", set())
-
-
-def test_a_std_module_path_call_is_not_linked_to_a_repo_function(edges) -> None:
-    assert "catch_unwind" not in edges.get("uses_std", set())
-
-
-def test_the_prelude_drop_is_not_linked(edges) -> None:
-    assert "drop" not in edges.get("uses_std", set())
-
-
-def test_a_unique_repo_method_is_still_linked_when_std_has_no_such_name(edges) -> None:
-    assert "Pool.threads" in edges["uses_repo"]
-
-
-def test_free_calls_and_module_path_calls_to_repo_functions_are_linked(edges) -> None:
-    assert {"shout", "tidy"} <= edges["uses_repo"]
-
-
-def test_a_path_call_on_a_repo_type_reaches_its_method(edges) -> None:
-    assert "Pool.new" in edges["uses_repo"]
+@pytest.mark.parametrize(
+    "forbidden",
+    ["Pool.lock", "Pool.new", "catch_unwind", "drop"],
+    ids=["std-method-name", "external-type-path", "std-module-path", "prelude-drop"],
+)
+def test_std_and_external_calls_are_not_linked_to_repo_symbols(edges, forbidden) -> None:
+    assert forbidden not in edges.get("uses_std", set())
 
 
 def test_lookup_prefers_the_exact_case_name(tmp_path: Path) -> None:

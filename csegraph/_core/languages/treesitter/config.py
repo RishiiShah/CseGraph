@@ -59,7 +59,6 @@ class LanguageConfig:
     class_wrapper_types: FrozenSet[str] = frozenset()
 
     heritage_type: str = ""
-    heritage_clause_types: FrozenSet[str] = frozenset()
     heritage_ident_types: FrozenSet[str] = frozenset({"identifier", "type_identifier"})
     superclass_field: str = ""
     interfaces_field: str = ""

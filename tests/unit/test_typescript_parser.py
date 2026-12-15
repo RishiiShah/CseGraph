@@ -51,36 +51,21 @@ def test_parse_class_with_methods(tmp_path, parser):
     assert method.parent_symbol_id == result.symbols[0].node_id
 
 
-def test_parse_interface_as_class(tmp_path, parser):
-    f = _write(tmp_path, "types.ts", "interface Config {\n  port: number;\n}\n")
-    result = parser.parse(f, tmp_path)
-    assert len(result.symbols) == 1
-    assert result.symbols[0].kind == "class"
-    assert result.symbols[0].name == "Config"
-
-
-def test_parse_enum_as_class(tmp_path, parser):
-    f = _write(tmp_path, "status.ts", "enum Status {\n  Active,\n  Inactive,\n}\n")
-    result = parser.parse(f, tmp_path)
-    assert len(result.symbols) == 1
-    assert result.symbols[0].kind == "class"
-    assert result.symbols[0].name == "Status"
-
-
-def test_parse_arrow_function(tmp_path, parser):
-    f = _write(tmp_path, "fn.ts", "const add = (a: number, b: number) => a + b;\n")
-    result = parser.parse(f, tmp_path)
-    assert len(result.symbols) == 1
-    sym = result.symbols[0]
-    assert sym.kind == "function"
-    assert sym.name == "add"
-
-
-def test_parse_exported_function(tmp_path, parser):
-    f = _write(tmp_path, "exp.ts", "export function helper(): string {\n  return 'ok';\n}\n")
-    result = parser.parse(f, tmp_path)
-    assert len(result.symbols) == 1
-    assert result.symbols[0].name == "helper"
+@pytest.mark.parametrize(
+    ("name", "source", "kind", "symbol"),
+    [
+        ("types.ts", "interface Config {\n  port: number;\n}\n", "class", "Config"),
+        ("status.ts", "enum Status {\n  Active,\n  Inactive,\n}\n", "class", "Status"),
+        ("fn.ts", "const add = (a: number, b: number) => a + b;\n", "function", "add"),
+        ("exp.ts", "export function helper(): string {\n  return 'ok';\n}\n", "function", "helper"),
+        ("lib.js", "function helper() {\n  return 1;\n}\n", "function", "helper"),
+    ],
+    ids=["interface-as-class", "enum-as-class", "arrow-function", "exported-function", "js-file"],
+)
+def test_parse_single_symbol(tmp_path, parser, name, source, kind, symbol):
+    result = parser.parse(_write(tmp_path, name, source), tmp_path)
+    assert result.language == "typescript"
+    assert [(s.kind, s.name) for s in result.symbols] == [(kind, symbol)]
 
 
 def test_extract_es_imports(tmp_path, parser):
@@ -250,14 +235,6 @@ def test_resolve_local_import(parser):
     }
     assert parser.resolve_local_import("./utils", mapping, "src.app") == "file::src/utils.ts"
     assert parser.resolve_local_import("lodash", mapping, "src.app") is None
-
-
-def test_parse_js_file(tmp_path, parser):
-    f = _write(tmp_path, "lib.js", "function helper() {\n  return 1;\n}\n")
-    result = parser.parse(f, tmp_path)
-    assert result.language == "typescript"
-    assert len(result.symbols) == 1
-    assert result.symbols[0].name == "helper"
 
 
 def test_parse_tsx_file(tmp_path, parser):

@@ -13,6 +13,11 @@ from csegraph._core.core.models import ContextResponse, ContextSlice, ContextSta
 from csegraph._core.core.serializer import to_dict
 from csegraph._core.index.repository import ProjectIndex
 from csegraph._core.retrieval.adaptive_constants import ADAPTIVE_SCHEMA_VERSION
+from csegraph._core.retrieval.adaptive_relationships import (
+    _level_other_nodes,
+    _relationship_role,
+)
+from csegraph._core.retrieval.impact_batch import ImpactBatch
 from csegraph._core.retrieval.token_budget import (
     DEFAULT_ENCODING,
     count_payload_tokens,
@@ -37,13 +42,6 @@ def build_impact_context(
     task: str | None = None,
     seed_roles: Mapping[str, str] | None = None,
 ) -> ContextResponse | None:
-    # Import after freshness initialization to avoid its coordinator import cycle.
-    from csegraph._core.retrieval.adaptive_expansion import (
-        _level_other_nodes,
-        _relationship_role,
-    )
-    from csegraph._core.retrieval.impact_batch import ImpactBatch
-
     batch = ImpactBatch(index)
 
     all_seeds = [node_id for node_id in dict.fromkeys(seed_symbol_ids) if node_id]

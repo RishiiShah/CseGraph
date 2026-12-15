@@ -33,7 +33,6 @@ class FileHit:
     role: str
     relations: set[str] = field(default_factory=set)
     weight: int = 0
-    via: str = ""
 
 
 def _chunks(values: Sequence[str]) -> Iterable[Sequence[str]]:
@@ -116,7 +115,6 @@ def file_impact(
                     role,
                     {relation},
                     int(row["weight"]),
-                    via=str(row["node"]),
                 )
                 next_frontier.append(other)
         frontier = next_frontier

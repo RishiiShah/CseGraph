@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from csegraph._core.index.cache import _deserialize, _serialize
 from csegraph._core.languages.registry import registry
 
@@ -84,25 +86,33 @@ def test_file_without_top_level_calls_has_none(tmp_path: Path) -> None:
     assert parsed.module_calls == []
 
 
-def test_javascript_collects_top_level_calls_but_not_function_bodies(tmp_path: Path) -> None:
-    text = (
-        "import { a } from './a.js';\n"
-        "startup();\n"
-        "const value = compute();\n"
-        "const arrow = () => { inArrow(); };\n"
-        "function declared() { inDeclared(); }\n"
-        "class K { method() { inMethod(); } }\n"
-        "app.listen(3000);\n"
-    )
-    parsed = _parse(tmp_path, "m.js", text)
-    names = {reference.name for reference in parsed.module_calls}
-    assert names == {"startup", "compute", "listen"}
-
-
-def test_typescript_collects_top_level_calls(tmp_path: Path) -> None:
-    text = "export function f(): number { return inside(); }\nbootstrap();\n"
-    parsed = _parse(tmp_path, "m.ts", text)
-    assert {reference.name for reference in parsed.module_calls} == {"bootstrap"}
+@pytest.mark.parametrize(
+    ("name", "text", "expected"),
+    [
+        (
+            "m.js",
+            "import { a } from './a.js';\n"
+            "startup();\n"
+            "const value = compute();\n"
+            "const arrow = () => { inArrow(); };\n"
+            "function declared() { inDeclared(); }\n"
+            "class K { method() { inMethod(); } }\n"
+            "app.listen(3000);\n",
+            {"startup", "compute", "listen"},
+        ),
+        (
+            "m.ts",
+            "export function f(): number { return inside(); }\nbootstrap();\n",
+            {"bootstrap"},
+        ),
+    ],
+    ids=["javascript", "typescript"],
+)
+def test_js_ts_collect_top_level_calls_but_not_function_bodies(
+    tmp_path: Path, name: str, text: str, expected: set[str]
+) -> None:
+    parsed = _parse(tmp_path, name, text)
+    assert {reference.name for reference in parsed.module_calls} == expected
 
 
 def test_module_calls_survive_the_parse_cache_round_trip(tmp_path: Path) -> None:

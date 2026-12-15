@@ -193,20 +193,15 @@ def _git_repo_with_submodule(tmp_path):
     return parent
 
 
-def test_submodule_files_discovered_by_default(tmp_path):
+@pytest.mark.parametrize("recurse", [True, False])
+def test_submodule_files_follow_recurse_setting(tmp_path, recurse):
     parent = _git_repo_with_submodule(tmp_path)
-    ignore = load_ignore_filter(parent)
+    ignore = load_ignore_filter(parent, recurse_submodules=None if recurse else False)
     rels = list(iter_discoverable_rel_paths(parent, ignore=ignore))
     assert "main.py" in rels
-    assert "lib/util.py" in rels
-
-
-def test_submodule_files_skipped_when_recurse_disabled(tmp_path):
-    parent = _git_repo_with_submodule(tmp_path)
-    ignore = load_ignore_filter(parent, recurse_submodules=False)
-    rels = list(iter_discoverable_rel_paths(parent, ignore=ignore))
-    assert "main.py" in rels
-    assert not any(path.startswith("lib/") for path in rels)
+    assert ("lib/util.py" in rels) is recurse
+    if not recurse:
+        assert not any(path.startswith("lib/") for path in rels)
 
 
 def test_recurse_submodules_env_override(monkeypatch):
@@ -232,7 +227,7 @@ def test_svn_list_paths_used_when_no_git(monkeypatch, tmp_path):
     monkeypatch.setattr("csegraph._core.ignore._git_root", lambda _root: None)
 
     ignore = load_ignore_filter(tmp_path)
-    assert ignore.svn_repo
+    assert ignore.vcs == "svn"
     assert not ignore.git_repo
     rels = list(iter_discoverable_rel_paths(tmp_path, ignore=ignore))
     assert "versioned.py" in rels
@@ -275,7 +270,7 @@ def test_real_svn_working_copy_uses_versioned_paths_when_available(tmp_path):
     (working_copy / "local_only.py").write_text("y = 2\n", encoding="utf-8")
 
     ignore = load_ignore_filter(working_copy)
-    assert ignore.svn_repo
+    assert ignore.vcs == "svn"
     assert not ignore.git_repo
     rels = list(iter_discoverable_rel_paths(working_copy, ignore=ignore))
     assert "versioned.py" in rels
@@ -291,7 +286,6 @@ def test_git_takes_precedence_over_svn_marker(tmp_path):
     ignore = load_ignore_filter(tmp_path)
     assert ignore.git_repo
     assert ignore.vcs == "git"
-    assert not ignore.svn_repo
 
 
 def test_index_warns_when_only_untracked_sources_exist(tmp_path):

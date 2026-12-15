@@ -93,25 +93,25 @@ def _calls(edges: dict[str, set[str]], source: str) -> set[str]:
     return {t.split("::")[-1] for targets in matches for t in targets}
 
 
-def test_receiver_variable_and_package_calls_reach_the_same_package(edges) -> None:
-    assert {"Pool.helper", "helperFn"} <= _calls(edges, "Pool.Grow")
-
-
 def test_a_std_receiver_is_not_linked_to_a_repo_method_of_the_same_name(edges) -> None:
     std_calls = _calls(edges, "Holder.UsesStd")
     assert "Pool.Write" not in std_calls, "buf.Write is bytes.Buffer.Write"
     assert not std_calls, "fmt.Println is external"
 
 
-def test_a_receiver_with_a_written_type_reaches_that_types_method(edges) -> None:
-    assert {"Pool.Write", "Pool.Threads"} <= _calls(edges, "Holder.UsesRepo")
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("Pool.Grow", {"Pool.helper", "helperFn"}),
+        ("Holder.UsesRepo", {"Pool.Write", "Pool.Threads", "helperFn"}),
+    ],
+    ids=["receiver-and-package-calls", "written-receiver-type-and-bare-call"],
+)
+def test_calls_are_linked(edges, source, expected) -> None:
+    assert expected <= _calls(edges, source)
 
 
 def test_a_package_qualified_call_reaches_the_imported_package_only(edges) -> None:
     targets = {t for key, ts in edges.items() if key.endswith("Holder.UsesRepo") for t in ts}
     assert any("sub/sub.go" in t for t in targets)
     assert not any("other/other.go" in t for t in targets)
-
-
-def test_a_bare_call_reaches_a_function_in_the_same_package(edges) -> None:
-    assert "helperFn" in _calls(edges, "Holder.UsesRepo")

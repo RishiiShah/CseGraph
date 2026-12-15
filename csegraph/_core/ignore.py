@@ -204,21 +204,6 @@ class IgnoreFilter:
                 rules.append(parsed)
         return cls(rules)
 
-    @classmethod
-    def from_file(cls, path: Path) -> "IgnoreFilter":
-        if not path.is_file():
-            return cls([])
-        try:
-            text = path.read_text(encoding="utf-8")
-            rules = [
-                parsed
-                for line in text.splitlines()
-                if (parsed := _parse_line(line, anchor=path.parent.resolve())) is not None
-            ]
-            return cls(rules, root=path.parent.resolve())
-        except Exception:
-            return cls([])
-
     @property
     def _root_str(self) -> str:
         return str(self._root).rstrip("/")
@@ -238,10 +223,6 @@ class IgnoreFilter:
     @property
     def git_repo(self) -> bool:
         return self._vcs == "git"
-
-    @property
-    def svn_repo(self) -> bool:
-        return self._vcs == "svn"
 
     @property
     def index_paths(self) -> Set[str]:
