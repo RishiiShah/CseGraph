@@ -2,11 +2,10 @@
 
 ## Where to Ask
 
-- Usage questions and reproducible bugs: open a GitHub issue.
-- Security vulnerabilities: use GitHub Security Advisories; do not open a
-  public issue for exploitable vulnerabilities.
-- Design changes or new public surfaces: open an issue before starting a large
-  pull request.
+- Open a GitHub issue for usage questions and reproducible bugs.
+- Use GitHub Security Advisories for security vulnerabilities.
+  Do not open a public issue for exploitable vulnerabilities.
+- Open an issue before a large pull request for a design change or new public surface.
 
 ## Supported Scope
 
@@ -23,7 +22,7 @@ compatibility guarantees.
 
 ## Before Opening an Issue
 
-Please include:
+Include:
 
 - CseGraph version:
   `python -c "import csegraph; print(csegraph.__version__)"`.
@@ -33,7 +32,6 @@ Please include:
 - Whether the repository has an existing `.csegraph/index.db`.
 - A small reproduction repository or file snippet when possible.
 
-Generated local files such as `.csegraph/`, `.scratch/`, `.agents/`,
-`.codex/`, `.claude/`, `.vscode/`, `.cursor/`, `.gemini/`, `.kiro/`, and
-`.mcp.json` should stay out of issues unless the exact contents are needed to
-diagnose the problem.
+Keep generated local files out of issues unless their exact contents are needed.
+Examples include `.csegraph/`, `.scratch/`, `.agents/`, `.codex/`, `.claude/`,
+`.vscode/`, `.cursor/`, `.gemini/`, `.kiro/`, and `.mcp.json`.

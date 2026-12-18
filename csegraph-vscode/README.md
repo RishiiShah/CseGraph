@@ -1,6 +1,8 @@
 # CseGraph for VS Code
 
-Lightweight VS Code extension for [CseGraph](https://github.com/RishiiShah/CseGraph) — a code graph context engine for coding agents. All graph logic stays in the CLI; the extension is a thin UI layer.
+Lightweight VS Code extension for [CseGraph](https://github.com/RishiiShah/CseGraph).
+CseGraph is a code graph context engine for coding agents.
+All graph logic stays in the CLI; the extension is a thin UI layer.
 
 Current extension release: `2.3.1`, aligned with the CseGraph CLI package.
 
@@ -11,9 +13,9 @@ Current extension release: `2.3.1`, aligned with the CseGraph CLI package.
 
 ## Install
 
-Install the CLI first, then install the VS Code extension from the Marketplace.
-Build an index in the workspace before using status, context, or graph
-commands.
+Install the CLI first.
+Then install the VS Code extension from the Marketplace.
+Build an index in the workspace before using status, context, or graph commands.
 
 ### Marketplace
 
@@ -30,13 +32,15 @@ Marketplace item:
 csegraph install --platform vscode
 ```
 
-This writes `.vscode/settings.json`, `tasks.json`, and `extensions.json` into your project, merging with existing config.
+This writes `.vscode/settings.json`, `tasks.json`, and `extensions.json` into
+your project and merges existing config.
 
 ## First Use
 
-Open the repository folder in VS Code, then run **CseGraph: Build Index** from
-the command palette. The index is stored at `.csegraph/index.db` inside the
-workspace and should not be committed.
+Open the repository folder in VS Code.
+Run **CseGraph: Build Index** from the command palette.
+The index is stored at `.csegraph/index.db` inside the workspace.
+Do not commit the index.
 
 ## Commands
 
@@ -58,14 +62,15 @@ Open the command palette (`Ctrl+Shift+P`) and type "CseGraph":
 | `Ctrl+Shift+I` (`Cmd+Shift+I` on Mac) | Inspect Symbol |
 
 > [!NOTE]
-> If you have text selected in the editor, both **Get Context for Task** and **Inspect Symbol** will automatically use the active selection as their target. Otherwise, they fall back to the word under the cursor.
+> With selected text, **Get Context for Task** and **Inspect Symbol** use the
+> selection as their target.
+> Otherwise, they use the word under the cursor.
 
 ## Right-Click Menu
 
-In the editor, right-click to access:
+Right-click in the editor to access:
 
 - **Inspect Symbol** — opens a depth-one graph neighborhood for the selected symbol
-
 
 ## Status Bar
 
@@ -75,12 +80,13 @@ A status bar item shows the current graph state:
 - `$(warning) csegraph: 142 nodes, 387 edges` — index has warnings (click for details)
 - `csegraph: no index` — no index built yet
 
-Updates automatically after every command and auto-refresh.
+The status bar updates after every command and auto-refresh.
 
 ## Auto-Refresh
 
-When enabled (default), saving a supported file (`.py`, `.ts`, `.tsx`, `.js`,
-`.jsx`) triggers `csegraph refresh` after a configurable debounce.
+Auto-refresh is enabled by default.
+Saving a supported file triggers `csegraph refresh` after a configurable debounce.
+Supported files are `.py`, `.ts`, `.tsx`, `.js`, and `.jsx`.
 
 ## Settings
 
@@ -96,20 +102,26 @@ When enabled (default), saving a supported file (`.py`, `.ts`, `.tsx`, `.js`,
 
 The extension resolves the CLI in this order:
 
-1. **`csegraph.command` setting** — if you changed it from the default `csegraph`, that value is used as-is.
-2. **Local virtualenv** — checks `venv/`, `.venv/`, `env/`, `.env/` inside the workspace root for `Scripts/csegraph.exe` (Windows) or `bin/csegraph` (Unix).
+1. **`csegraph.command` setting** — if you changed it from the default `csegraph`,
+   that value is used as-is.
+2. **Local virtualenv** — checks `venv/`, `.venv/`, `env/`, `.env/` inside the
+   workspace root for `Scripts/csegraph.exe` (Windows) or `bin/csegraph` (Unix).
 3. **System PATH** — falls back to bare `csegraph`.
 
-Steps 2 and 3 are re-evaluated on every command until a virtualenv binary is found, so creating a venv after the extension activates will be picked up automatically.
+The extension re-evaluates steps 2 and 3 on every command until it finds a
+virtualenv binary.
+Creating a venv after extension activation is then picked up automatically.
 
 ### Troubleshooting: `'csegraph' is not recognized`
 
-If commands fail with `'csegraph' is not recognized as an internal or external command`, the extension could not find the CLI. Common causes:
+Commands can fail with `'csegraph' is not recognized as an internal or external command`.
+Then the extension could not find the CLI.
+Common causes:
 
 | Cause | Fix |
 |-------|-----|
-| **Venv has a non-standard name** (e.g. `.conda/`, `myenv/`) | Rename it to one of the auto-discovered names (`venv/`, `.venv/`, `env/`, `.env/`), or set `csegraph.command` to the full path. |
-| **VS Code workspace root ≠ repo root** | Auto-discovery uses the active editor's workspace folder when available, then the first workspace folder. Open the folder that contains the venv directly, or set `csegraph.command`. |
+| **Venv has a non-standard name** (e.g. `.conda/`, `myenv/`) | Rename it to an auto-discovered name (`venv/`, `.venv/`, `env/`, `.env/`), or set `csegraph.command` to the full path. |
+| **VS Code workspace root ≠ repo root** | Auto-discovery uses the active editor's workspace folder when available. Otherwise it uses the first workspace folder. Open the folder that contains the venv directly, or set `csegraph.command`. |
 | **Installed globally but not on VS Code's PATH** | VS Code inherits the system PATH at launch time. If you installed `csegraph` after opening VS Code, restart VS Code. On Windows, VS Code launched from the Start Menu may not see conda/venv activations from your terminal. |
 | **Installed in a conda environment** | Conda environments are not auto-discovered. Set `csegraph.command` to the full path (e.g. `C:\Users\you\miniconda3\envs\myenv\Scripts\csegraph.exe`). |
 
@@ -121,9 +133,15 @@ where csegraph        # Windows
 which csegraph        # macOS / Linux
 ```
 
-Then in VS Code Settings (`Ctrl+,`), set **csegraph.command** to the full path returned above.
+Then in VS Code Settings (`Ctrl+,`), set **csegraph.command** to the full path
+returned above.
 
-**Diagnostics** — open the CseGraph output panel (`View → Output → CseGraph`) to see `[cli]` log lines showing which discovery step was used or why discovery failed. Command output is local, but context and inspect output can include task text, symbol names, file paths, and selected code excerpts. Set `csegraph.logCommandOutput` to `false` to hide raw CLI stdout/stderr in that panel.
+**Diagnostics** — open the CseGraph output panel (`View → Output → CseGraph`).
+It shows `[cli]` log lines with the discovery step or failure reason.
+Command output is local.
+Context and inspect output can include task text, symbol names, file paths, and
+selected code excerpts.
+Set `csegraph.logCommandOutput` to `false` to hide raw CLI stdout/stderr in that panel.
 
 ## License
 

@@ -1,13 +1,13 @@
 # CseGraph
 
-CseGraph is a local-first context system for coding agents. It indexes a
-repository into SQLite, retrieves the smallest useful code slices for a task,
-and exposes focused graph expansion only when structural evidence is needed.
+CseGraph is a local-first context system for coding agents.
+It indexes a repository into SQLite and retrieves minimal useful code slices.
+It exposes focused graph expansion only when structural evidence is needed.
 
-CseGraph 2.x indexes with a versioned schema:
+CseGraph 2.x uses a versioned index schema:
 
 - the index schema is `csegraph-sqlite-v13`;
-- an index created by another schema must be rebuilt with `csegraph index`;
+- Rebuild an index from another schema with `csegraph index`;
 - there is no schema migration path;
 - indexed source languages are Python, JavaScript, TypeScript, Rust, Java, and Go;
 - the public surface is nine CLI commands and six strict MCP tools.
@@ -24,12 +24,12 @@ node npm/pack.mjs rust/target/release/csegraph-native /tmp/csegraph-package
 npm install /tmp/csegraph-package/*.tgz
 ```
 
-The package includes a Node launcher and a platform-specific native executable;
-neither requires Python or Rust. Its graph coverage and
-CLI/MCP response contracts remain incomplete; see [native port](rust/README.md).
+The package includes a Node launcher and a platform-specific native executable.
+Neither requires Python or Rust.
+Its graph coverage and CLI/MCP response contracts remain incomplete.
+See [native port](rust/README.md).
 
-The existing Python release remains available:
-
+The existing Python release remains available.
 CseGraph requires Python 3.10 or newer.
 
 ```bash
@@ -84,8 +84,8 @@ Run `csegraph --help` or `csegraph <command> --help` for accepted arguments.
 
 Call `csegraph_context` for coding tasks.
 Use `csegraph_minimal` for index health or repository orientation.
-Use graph/path tools when focused structural evidence is needed.
-Refresh returns changed and impacted context in the same call.
+Use graph/path tools for focused structural evidence.
+Refresh returns changed and impacted context in one call.
 
 | MCP tool | Purpose |
 |---|---|
@@ -106,16 +106,18 @@ Every MCP input schema rejects unknown properties.
 | `context --contract symbol` | Symbol contract v5 | 800 |
 | `refresh` | Changed and impacted context | 1600 |
 
-Budgets accept integers from 256 through 16384 and bound the complete serialized
-response. Partial output includes omission metadata.
-See [architecture and contracts](docs/architecture.md) for fields, limits, and freshness behavior.
+Budgets accept integers from 256 through 16384.
+Budgets bound the complete serialized response.
+Partial output includes omission metadata.
+See [architecture and contracts](docs/architecture.md) for fields, limits, and freshness.
 
 ## How it compares
 
-Measured on 34 pinned repositories in five languages (12 Python, 4 JavaScript and TypeScript, 6
-each Rust, Java, and Go) against the current releases of three other local code-graph tools,
-with ground truth from real compilers and parsers, never from a tool
-([docs/benchmarks.md](docs/benchmarks.md) has the method, every table, and the caveats).
+Measurements cover 34 pinned repositories in five languages.
+The corpus has 12 Python, 4 JavaScript and TypeScript, and 6 each Rust, Java, and Go.
+It compares current releases of three other local code-graph tools.
+Ground truth comes from real compilers and parsers, never from a tool.
+See [docs/benchmarks.md](docs/benchmarks.md) for the method, every table, and caveats.
 
 | Tool | Callers found, 5 languages (4,411 lookups) | Precision, compiler-resolved (Rust, Java, Go) | Recall, compiler-resolved | Query p50 | Index, 4,641-file repo |
 |---|---:|---:|---:|---:|---|
@@ -124,13 +126,16 @@ with ground truth from real compilers and parsers, never from a tool
 | [CodeGraphContext](https://github.com/CodeGraphContext/CodeGraphContext) 0.6.15 | 0.721 | 0.816 | 0.554 | 10.8 s | not run (over 1,400 files) |
 | [Graphify](https://github.com/Graphify-Labs/graphify) 0.9.129 | 0.733 | **0.974** | 0.687 | 0.30 s | 58 s, 2.0 GB in its largest process (it runs one per CPU) |
 
-CseGraph finds the most callers by name in Python, JavaScript and TypeScript, Rust, and Java,
-and answers fastest. Against compiler-resolved truth it ties codegraph on precision, and
-codegraph finds more of the real callers, mostly in Go (0.989 against 0.909). Graphify is the
-most precise and finds the fewest. codegraph indexes large repositories about twice as fast
-because it parses and resolves on about four cores; CseGraph uses one and less CPU in total.
-CseGraph's index is the largest on disk. In a 45-run agent pilot every arm solved every
-task, so these results do not show that any tool helps an agent finish more work.
+CseGraph finds the most callers by name in Python, JavaScript, TypeScript, Rust, and Java.
+It answers fastest.
+Against compiler-resolved truth, it ties codegraph on precision.
+Codegraph finds more real callers, mostly in Go (0.989 against 0.909).
+Graphify is the most precise and finds the fewest callers.
+Codegraph indexes large repositories about twice as fast because it uses about four cores.
+CseGraph uses one core and less CPU in total.
+CseGraph's index is the largest on disk.
+Every arm solved every task in a 45-run agent pilot.
+These results do not show that any tool helps an agent finish more work.
 
 ## Documentation
 
@@ -151,15 +156,14 @@ python -m ruff format --check .
 python -m mypy
 ```
 
-Generated indexes, caches, reports, clones, build outputs, and dependencies are
-ignored by git.
+Git ignores generated indexes, caches, reports, clones, build outputs, and dependencies.
 
 ## Privacy
 
-Indexing, retrieval, refresh, and MCP operation run locally without executing
-indexed code. Tiktoken may download its public vocabulary on a cache miss.
-Offline retrieval requires a populated tokenizer cache; `TIKTOKEN_CACHE_DIR`
-selects its location.
+Indexing, retrieval, refresh, and MCP operation run locally without executing indexed code.
+Tiktoken may download its public vocabulary on a cache miss.
+Offline retrieval requires a populated tokenizer cache.
+`TIKTOKEN_CACHE_DIR` selects its location.
 
 ## License
 

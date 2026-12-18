@@ -71,19 +71,22 @@ assert "CseGraph" in metadata
 PY
 ```
 
-Publish to PyPI only from the GitHub release workflow using trusted publishing.
+Publish to PyPI only from the GitHub release workflow with trusted publishing.
 
 ## Indexing regression gate
 
-Each release, and each pull request's benchmark job, compares indexing speed with the previous
-v2 tag (`tools/indexing_regression_gate.py`). For each fixture it times 30 cold indexes of each
-tree, the two trees in six alternating rounds in separate processes after two discarded warm-up
-runs, and fails when the candidate's median is more than 10% above the baseline's. The first v2
-release has no earlier tag and skips the gate.
+Each release and each pull request benchmark job compares indexing speed with
+the previous v2 tag (`tools/indexing_regression_gate.py`).
+For each fixture, the gate times 30 cold indexes of each tree.
+It runs the two trees in six alternating rounds in separate processes.
+It discards two warm-up runs.
+It fails when the candidate median is more than 10% above the baseline median.
+The first v2 release has no earlier tag and skips the gate.
 
-The previous gate compared one timing per fixture and failed 2.2.0 and 2.3.0 on noise: a fixture
-indexes in about 45 ms, and the same version's median varied about 20% between rounds. Measured
-on an Apple M4 and on GitHub's `ubuntu-latest` runners (2026-12-15), the median gate:
+The previous gate compared one timing per fixture.
+It failed 2.2.0 and 2.3.0 on noise: a fixture indexes in about 45 ms.
+The same version's median varied about 20% between rounds.
+Measured on an Apple M4 and GitHub `ubuntu-latest` runners (2026-12-15), the median gate:
 
 | Comparison | Gate runs | Failed | Median ratios seen |
 |---|---:|---:|---|
@@ -93,10 +96,11 @@ on an Apple M4 and on GitHub's `ubuntu-latest` runners (2026-12-15), the median 
 | simulated 20% slowdown | 10 | 10 (20 of 20 fixtures) | 1.186 to 1.242 |
 | GitHub runner, PR #76 against v2.3.0 (same indexing code) | 5 | 0 | 0.990 to 1.050 |
 
-The old one-sample rule, applied to the same samples, failed 3% of fixture comparisons of 2.2.0
-against itself and caught 76% of the 15% slowdowns. If the gate fails, run it locally against a
-worktree of the previous tag (`git worktree add /tmp/base vX.Y.Z`, then
-`python tools/indexing_regression_gate.py --baseline-root /tmp/base`) before changing code.
+Applied to the same samples, the old one-sample rule failed 3% of fixture comparisons of 2.2.0 against itself.
+It caught 76% of the 15% slowdowns.
+If the gate fails, run it locally against a worktree of the previous tag before changing code.
+Use `git worktree add /tmp/base vX.Y.Z`, then
+`python tools/indexing_regression_gate.py --baseline-root /tmp/base`.
 
 ## VS Code Extension
 
