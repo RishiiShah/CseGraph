@@ -199,7 +199,6 @@ Keep documentation focused and in its intended location:
 - `README.md`: overview, setup, commands, and links to detailed documentation
 - `docs/architecture.md`: indexing, refresh, response contracts, limits, and open work
 - `docs/benchmarks.md`: measured evidence and reproduction commands
-- `docs/standards/`: user-facing and internal text standards
 - `CONTRIBUTING.md`: contributor workflow, including the no-self-indexing rule
 - `AGENTS.md`: short rules for coding agents
 - `RELEASE.md`: release process

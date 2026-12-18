@@ -9,8 +9,6 @@ def test_readme_links_to_maintained_technical_docs():
     for path in (
         "docs/architecture.md",
         "docs/benchmarks.md",
-        "docs/standards/ATSE-1000.md",
-        "docs/standards/ATE-1000.md",
     ):
         assert (ROOT / path).is_file()
         assert f"]({path})" in readme

@@ -281,7 +281,7 @@ All notable changes to CseGraph are recorded here.
   It includes cascade distance in diagnostics.
 - Added pushed `context` slices and `impacted_files` to refresh results.
   A database update and its relevant retrieval now happen in one call.
-- Added user-facing ATSE-1000 terse prose and internal ATE-1000 compaction.
+- Added terse user-facing prose and internal compaction.
 
 ### Changed
 

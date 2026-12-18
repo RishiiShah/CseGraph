@@ -127,11 +127,6 @@ Source entries remain whole.
 Automatic freshness refresh skips pushed context.
 It reports `refresh_required` if refresh exceeds five seconds.
 
-## Text handling
-
-User-facing prose follows [ATSE-1000](standards/ATSE-1000.md).
-Stored summaries and metadata follow [ATE-1000](standards/ATE-1000.md).
-
 ## Open work
 
 - Fix strict precision/latency gates and curate independently reviewed multi-hop evidence.

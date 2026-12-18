@@ -141,8 +141,6 @@ These results do not show that any tool helps an agent finish more work.
 
 - [Architecture](docs/architecture.md): indexing, refresh, response contracts, and open work.
 - [Benchmarks](docs/benchmarks.md): measured results, limitations, and reproduction.
-- [ATSE-1000](docs/standards/ATSE-1000.md): user-facing prose.
-- [ATE-1000](docs/standards/ATE-1000.md): stored and internal text.
 - [Contributing](CONTRIBUTING.md): development workflow.
 - [Releases](RELEASE.md): release procedure.
 
