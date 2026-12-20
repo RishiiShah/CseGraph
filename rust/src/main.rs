@@ -762,13 +762,17 @@ fn call_tool(params: Option<&Value>, bound_repo: Option<&Path>) -> Result<String
         "csegraph_index" => csegraph_native::build_index(repo)
             .and_then(|()| index_result(repo))
             .map(|value| value.to_string()),
-        "csegraph_refresh" => mcp_lifecycle::refresh(
-            repo,
-            args.get("task").and_then(Value::as_str),
-            args.get("token_budget")
-                .and_then(Value::as_u64)
-                .unwrap_or(1600) as usize,
-        ),
+        "csegraph_refresh" => {
+            let budget = match args.get("token_budget") {
+                Some(value) => value
+                    .as_u64()
+                    .and_then(|value| usize::try_from(value).ok())
+                    .filter(|value| (256..=16384).contains(value))
+                    .ok_or("invalid token budget")?,
+                None => 1600,
+            };
+            mcp_lifecycle::refresh(repo, args.get("task").and_then(Value::as_str), budget)
+        }
         "csegraph_minimal" => {
             mcp_lifecycle::minimal(repo, args.get("task").and_then(Value::as_str))
         }

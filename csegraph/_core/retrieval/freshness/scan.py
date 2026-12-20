@@ -12,6 +12,7 @@ from typing import Iterator
 from csegraph._core.ignore import (
     GITIGNORE_FILENAME,
     IGNORE_FILENAME,
+    INCLUDE_FILENAME,
     IgnoreFilter,
     _rules_from_file,
     load_ignore_filter,
@@ -257,18 +258,21 @@ def _cached_filesystem_changed_paths(
         if control_mtime != previous_control_mtime:
             return None
 
+    changed: list[Path] = []
     for rel, previous_file_signature in snapshot.file_signatures.items():
         path = repo / rel
         try:
             file_stat = path.stat()
         except OSError:
-            return [path]
+            changed.append(path)
+            continue
         if not path.is_file() or path.is_symlink():
-            return [path]
+            changed.append(path)
+            continue
         file_signature = (int(file_stat.st_size), float(file_stat.st_mtime))
         if file_signature != previous_file_signature:
-            return [path]
-    return []
+            changed.append(path)
+    return changed
 
 
 def _store_filesystem_snapshot(
@@ -280,7 +284,7 @@ def _store_filesystem_snapshot(
     if directory_mtimes is None:
         return
     control_mtimes: dict[str, float | None] = {}
-    for rel in (GITIGNORE_FILENAME, IGNORE_FILENAME):
+    for rel in (GITIGNORE_FILENAME, IGNORE_FILENAME, INCLUDE_FILENAME):
         path = repo / rel
         try:
             control_mtimes[rel] = float(path.stat().st_mtime)

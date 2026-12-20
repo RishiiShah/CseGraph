@@ -41,41 +41,6 @@ class _WriteBatch:
     signatures: Optional[_SignatureLookup] = None
 
 
-def _resolve_cross_file_methods(index: ProjectIndex) -> None:
-    index.conn.execute(
-        """
-        WITH methods AS (
-            SELECT s.id, s.name, f.path
-            FROM symbols AS s
-            JOIN files AS f ON f.id = s.file_id
-            WHERE s.kind = 'method'
-              AND parent_id LIKE 'file::%'
-              AND INSTR(s.name, '.') > 1
-        ),
-        candidates AS (
-            SELECT
-                m.id AS method_id,
-                c.id AS class_id,
-                ROW_NUMBER() OVER (
-                    PARTITION BY m.id
-                    ORDER BY (SUBSTR(cf.path, 1, INSTR(cf.path, '/') - 1)
-                            = SUBSTR(m.path, 1, INSTR(m.path, '/') - 1)) DESC,
-                             c.id ASC
-                ) AS rn
-            FROM methods m
-            JOIN symbols c ON c.kind = 'class'
-                AND c.name = SUBSTR(m.name, 1, INSTR(m.name, '.') - 1)
-            JOIN files cf ON cf.id = c.file_id
-        )
-        UPDATE symbols
-        SET parent_id = (
-            SELECT class_id FROM candidates WHERE method_id = symbols.id AND rn = 1
-        )
-        WHERE id IN (SELECT method_id FROM candidates WHERE rn = 1)
-        """
-    )
-
-
 def _write_parsed_files(
     index: ProjectIndex,
     repo_root: str,
@@ -91,7 +56,6 @@ def _write_parsed_files(
     _insert_symbol_nodes(index, parsed_files, now, batch)
     _flush_summary_and_lexical_rows(index, batch)
     _insert_edges(index, parsed_files, (), batch)
-    _resolve_cross_file_methods(index)
 
     total_edges = int(index.conn.execute("SELECT COUNT(*) AS c FROM edges").fetchone()["c"])
     return {

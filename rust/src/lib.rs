@@ -64,6 +64,9 @@ fn write_index(repo: &Path, incremental: bool) -> io::Result<()> {
         Err(error) => return Err(error),
     };
     let mut connection = Connection::open(&db).map_err(io::Error::other)?;
+    connection
+        .busy_timeout(std::time::Duration::from_millis(5000))
+        .map_err(io::Error::other)?;
     let transaction = connection.transaction().map_err(io::Error::other)?;
     let mut rebuild_calls = new_db || !incremental;
     let mut upgrade_symbols = false;

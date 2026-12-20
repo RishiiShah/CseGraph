@@ -30,6 +30,7 @@
   ],
   "activationEvents": [
     "workspaceContains:.csegraph/index.db",
+    "workspaceContains:.csegraph/native-index.db",
     "onCommand:csegraph.index"
   ],
   "main": "./out/extension.js",

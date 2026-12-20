@@ -12,6 +12,7 @@ from csegraph._core.languages.types import (
 
 _IMPORT_NODE_TYPES = frozenset(
     {
+        "import",
         "import_statement",
         "import_from_statement",
         "import_declaration",
@@ -21,6 +22,11 @@ _IMPORT_NODE_TYPES = frozenset(
         "preproc_include",
         "using_directive",
         "import_header",
+        "namespace_use_declaration",
+        "require_expression",
+        "require_once_expression",
+        "include_expression",
+        "include_once_expression",
     }
 )
 

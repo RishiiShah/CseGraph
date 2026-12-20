@@ -2,7 +2,8 @@
 
 ## Index lifecycle
 
-Discovery selects Python, JavaScript, TypeScript, Rust, Java, and Go files.
+Discovery selects Python, JavaScript, TypeScript, Rust, Java, Go, C, C++, C#,
+Ruby, PHP, Kotlin, and Swift files.
 Tree-sitter extracts symbols and relationships.
 SQLite stores schema v13 (`PRAGMA user_version = 13`).
 Canonical tables cover files, symbols, edges, file edges, imports/bindings,

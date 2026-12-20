@@ -207,7 +207,8 @@ def parse_stream(stdout: str, word: str | None) -> dict[str, Any]:
     """Turns, context tokens, every tool call, and the tool's own use within them."""
     tool_counts: dict[str, int] = {}
     ctx: list[int] = []
-    mcp_calls = shell_calls = skill_loads = 0
+    output_tokens = 0
+    mcp_calls = shell_calls = skill_loads = exploratory_calls = 0
     first_tool_turn: int | None = None
     result: dict[str, Any] = {}
     turn = 0
@@ -220,6 +221,7 @@ def parse_stream(stdout: str, word: str | None) -> dict[str, Any]:
         if kind == "assistant":
             turn += 1
             usage = event.get("message", {}).get("usage", {})
+            output_tokens += int(usage.get("output_tokens", 0))
             ctx.append(
                 usage.get("input_tokens", 0)
                 + usage.get("cache_creation_input_tokens", 0)
@@ -230,6 +232,8 @@ def parse_stream(stdout: str, word: str | None) -> dict[str, Any]:
                     continue
                 name = str(block.get("name", "?"))
                 tool_counts[name] = tool_counts.get(name, 0) + 1
+                if name in {"Read", "Grep", "Glob"}:
+                    exploratory_calls += 1
                 payload = json.dumps(block.get("input", {}))
                 used = False
                 if word and name.startswith(f"mcp__{word}"):
@@ -249,12 +253,16 @@ def parse_stream(stdout: str, word: str | None) -> dict[str, Any]:
                     first_tool_turn = turn
         elif kind == "result":
             result = event
+    total_calls = sum(tool_counts.values())
     return {
         "is_error": bool(result.get("is_error")),
         "num_turns": result.get("num_turns"),
         "ctx_sum": sum(ctx),
         "ctx_peak": max(ctx) if ctx else 0,
-        "tool_calls": sum(tool_counts.values()),
+        "output_tokens": output_tokens,
+        "tool_calls": total_calls,
+        "exploratory_calls": exploratory_calls,
+        "exploratory_ratio": round(exploratory_calls / total_calls, 3) if total_calls else 0.0,
         "tools": tool_counts,
         "tool_mcp_calls": mcp_calls,
         "tool_shell_calls": shell_calls,

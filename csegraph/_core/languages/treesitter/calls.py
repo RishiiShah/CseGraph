@@ -86,9 +86,10 @@ class CallMixin(MacroMixin):
             collect(node.child_by_field_name(cfg.superclass_field))
         if cfg.interfaces_field:
             collect(node.child_by_field_name(cfg.interfaces_field))
-        if cfg.heritage_type:
+        heritage_types = cfg.heritage_types | ({cfg.heritage_type} if cfg.heritage_type else set())
+        if heritage_types:
             for child in node.children:
-                if child.type == cfg.heritage_type:
+                if child.type in heritage_types:
                     collect(child)
         return refs
 
@@ -203,7 +204,14 @@ class CallMixin(MacroMixin):
                     )
             else:
                 type_node = node.child_by_field_name("type")
+                if type_node is None and node.type == "object_creation_expression":
+                    type_node = next(
+                        (c for c in node.named_children if c.type in {"name", "qualified_name"}),
+                        None,
+                    )
                 if type_node:
+                    if type_node.type == "qualified_name":
+                        type_node = type_node.child_by_field_name("name") or type_node
                     name = node_text(type_node)
                     if name:
                         refs.append(
@@ -227,26 +235,37 @@ class CallMixin(MacroMixin):
         if not fn:
             fn = node.child_by_field_name("name")
         if not fn:
+            fn = node.child_by_field_name("method")
+        if not fn and node.type == "call_expression" and node.named_children:
+            fn = node.named_children[0]
+        if not fn:
             return None
         if fn.type == "generic_function":
             inner = fn.child_by_field_name("function")
             if inner is None:
                 return None
             fn = inner
-        if fn.type == "identifier":
+        if fn.type in {"identifier", "name", "simple_identifier", "constant"}:
             return fn
-        if fn.type == "member_expression":
-            return fn.child_by_field_name("property")
+        if fn.type in {"member_expression", "member_access_expression"}:
+            return fn.child_by_field_name("property") or fn.child_by_field_name("name")
         if fn.type == "field_access":
             return fn.child_by_field_name("field")
         if fn.type == "field_expression":
             return fn.child_by_field_name("field")
-        if fn.type == "scoped_identifier":
-            return fn.child_by_field_name("name")
+        if fn.type in {"scoped_identifier", "qualified_identifier", "qualified_name"}:
+            return fn.child_by_field_name("name") or fn
         if fn.type == "selector_expression":
             return fn.child_by_field_name("field")
         if fn.type == "attribute":
             return fn.child_by_field_name("attribute")
+        if fn.type == "navigation_expression":
+            suffix = fn.child_by_field_name("suffix")
+            if suffix is not None:
+                return suffix.child_by_field_name("suffix") or suffix
+            for child in reversed(fn.named_children):
+                if child.type in {"identifier", "simple_identifier"}:
+                    return child
         return None
 
     def _extract_decorator_references(

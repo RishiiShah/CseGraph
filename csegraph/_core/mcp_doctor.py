@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import shutil
 from pathlib import Path
 from typing import Any, cast
@@ -214,7 +213,7 @@ class McpDoctorService:
                 {
                     "type": "stdio",
                     "command": command,
-                    "args": ["serve", "--repo", str(self.repo), "--platform", platform],
+                    "args": ["serve", "--repo", str(self.repo)],
                 },
             )
 
@@ -290,13 +289,9 @@ def _launcher_present(command: str) -> bool:
 
 
 def _read_json_object(path: Path) -> dict[str, Any]:
-    text = path.read_text(encoding="utf-8").strip()
-    if not text:
-        return {}
-    data = json.loads(text)
-    if not isinstance(data, dict):
-        raise ValueError(f"MCP config must be a JSON object: {path}")
-    return data
+    from csegraph._core.mcp_install.files import read_json_object
+
+    return read_json_object(path)
 
 
 def _doctor_state(

@@ -2,6 +2,14 @@
 
 All notable changes to CseGraph are recorded here.
 
+## Unreleased
+
+### Added
+- Source indexing for C, C++, C#, Ruby, PHP, Kotlin, and Swift. Each ships as a
+  Tree-sitter grammar dependency with symbol, call, and import extraction.
+  Caller lookup is name-based; these languages have no compiler-resolved
+  benchmark yet, unlike Rust, Java, and Go.
+
 ## 2.3.1
 
 ### Upgrading from 2.3.0

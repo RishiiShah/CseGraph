@@ -11,11 +11,32 @@ from csegraph._core.languages.treesitter.calls import CallMixin
 from csegraph._core.languages.treesitter.nodes import (
     name_of,
     node_text,
+    qualified_method_name,
     signature_from_node,
     symbol_source,
     type_name,
 )
 from csegraph._core.languages.types import ParsedReference, ParsedSymbol
+
+
+def extract_line_doc(node: Node, lines: List[str], prefixes: tuple[str, ...]) -> str:
+    """Collect contiguous preceding comment lines matching ``prefixes``."""
+    start = node.start_point[0]
+    if start == 0:
+        return ""
+    doc_lines: List[str] = []
+    i = start - 1
+    while i >= 0:
+        stripped = lines[i].strip() if i < len(lines) else ""
+        if not stripped.startswith(prefixes):
+            break
+        for prefix in prefixes:
+            if stripped.startswith(prefix):
+                doc_lines.append(stripped[len(prefix) :].lstrip())
+                break
+        i -= 1
+    doc_lines.reverse()
+    return "\n".join(doc_lines).strip()
 
 
 def _extract_jsdoc(node: Node, lines: List[str]) -> str:
@@ -28,12 +49,19 @@ def _extract_jsdoc(node: Node, lines: List[str]) -> str:
         i = start - 1
         while i >= 0:
             line = lines[i].strip()
-            doc_lines.insert(0, line)
-            if line.startswith("/**") or line.startswith("/*"):
+            doc_lines.append(line)
+            if line.startswith(("/**", "/*")):
                 break
             i -= 1
+        doc_lines.reverse()
         text = "\n".join(doc_lines)
-        text = text.lstrip("/*").rstrip("*/").strip()
+        if text.startswith("/**"):
+            text = text[3:]
+        elif text.startswith("/*"):
+            text = text[2:]
+        if text.endswith("*/"):
+            text = text[:-2]
+        text = text.strip()
         cleaned: List[str] = []
         for line in text.splitlines():
             line = line.strip()
@@ -43,7 +71,7 @@ def _extract_jsdoc(node: Node, lines: List[str]) -> str:
                 line = ""
             cleaned.append(line)
         return "\n".join(cleaned).strip()
-    return ""
+    return extract_line_doc(node, lines, ("///", "//!"))
 
 
 def _test_references(call_refs: List[ParsedReference]) -> List[ParsedReference]:
@@ -114,7 +142,15 @@ class SymbolMixin(CallMixin):
                     class_map,
                 )
             elif child.type in cfg.declaration_wrapper_types:
-                if child.type in {"block", "suite"}:
+                if child.type in {
+                    "block",
+                    "suite",
+                    "preproc_ifdef",
+                    "preproc_if",
+                    "preproc_else",
+                    "preproc_elif",
+                    "declaration_list",
+                }:
                     self._extract_symbols(
                         child,
                         rel_path,
@@ -249,29 +285,37 @@ class SymbolMixin(CallMixin):
         decorators = sorted({ref.name for ref in decorator_refs})
         kind = "class"
 
-        class_symbol = ParsedSymbol(
-            node_id=symbol_node_id(rel_path, kind, name),
-            kind=kind,
-            name=name,
-            file_path=rel_path,
-            start_line=start_line,
-            end_line=end_line,
-            signature=signature_from_node(node, lines),
-            docstring=self._extract_doc(node, lines),
-            source=source,
-            source_hash=sha256_text(source),
-            calls=calls,
-            bases=bases,
-            decorators=decorators,
-            references=call_refs + base_refs + decorator_refs,
-        )
-        symbols.append(class_symbol)
-        class_map[name] = class_symbol.node_id
+        decl_kind = node.child_by_field_name("declaration_kind")
+        if decl_kind is not None and node_text(decl_kind) == "extension" and name in class_map:
+            class_id = class_map[name]
+        else:
+            class_symbol = ParsedSymbol(
+                node_id=symbol_node_id(rel_path, kind, name),
+                kind=kind,
+                name=name,
+                file_path=rel_path,
+                start_line=start_line,
+                end_line=end_line,
+                signature=signature_from_node(node, lines),
+                docstring=self._extract_doc(node, lines),
+                source=source,
+                source_hash=sha256_text(source),
+                calls=calls,
+                bases=bases,
+                decorators=decorators,
+                references=call_refs + base_refs + decorator_refs,
+            )
+            symbols.append(class_symbol)
+            class_id = class_symbol.node_id
+            class_map[name] = class_id
 
         body = node.child_by_field_name(cfg.class_body_field)
-        if not body and cfg.class_body_type:
+        if not body and (cfg.class_body_type or cfg.class_body_types):
+            body_types = cfg.class_body_types | (
+                {cfg.class_body_type} if cfg.class_body_type else set()
+            )
             for child in node.children:
-                if child.type == cfg.class_body_type:
+                if child.type in body_types:
                     body = child
                     break
         if body:
@@ -294,7 +338,7 @@ class SymbolMixin(CallMixin):
                         lines,
                         symbols,
                         file_is_test,
-                        parent_class_id=class_symbol.node_id,
+                        parent_class_id=class_id,
                         class_name=name,
                     )
                 elif cfg.nested_classes and child.type in cfg.class_types:
@@ -308,7 +352,7 @@ class SymbolMixin(CallMixin):
                                 lines,
                                 symbols,
                                 file_is_test,
-                                parent_class_id=class_symbol.node_id,
+                                parent_class_id=class_id,
                                 class_name=name,
                             )
 
@@ -340,6 +384,23 @@ class SymbolMixin(CallMixin):
         start_line = effective_node.start_point[0] + 1
         end_line = effective_node.end_point[0] + 1
         source = symbol_source(effective_node, lines)
+
+        if not parent_class_id and not class_name:
+            qualified = qualified_method_name(node)
+            if qualified is not None:
+                class_name, name = qualified
+                parent_class_id = (class_map or {}).get(class_name)
+            elif node.type == "function_declaration":
+                name_node = node.child_by_field_name(cfg.class_name_field)
+                for child in node.named_children:
+                    if child == name_node:
+                        break
+                    if child.type == "user_type":
+                        ext_type = type_name(child)
+                        if ext_type:
+                            class_name = ext_type
+                            parent_class_id = (class_map or {}).get(ext_type)
+                        break
 
         if cfg.method_receiver_field and not parent_class_id:
             receiver = node.child_by_field_name(cfg.method_receiver_field)

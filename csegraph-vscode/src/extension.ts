@@ -186,7 +186,11 @@ function run(command: string, args: string[] = []): void {
   outputChannel.appendLine(formatCommandLine(cli, allArgs));
   outputChannel.appendLine("");
 
-  execFile(cli, allArgs, { cwd: root, timeout: 120_000 }, (err, stdout, stderr) => {
+  execFile(
+    cli,
+    allArgs,
+    { cwd: root, timeout: 120_000, maxBuffer: 16 * 1024 * 1024 },
+    (err, stdout, stderr) => {
     appendCommandOutput(stdout, stderr);
     if (err && err.killed) {
       outputChannel.appendLine("Command timed out.");
@@ -229,7 +233,7 @@ function runWithProgress(
         execFile(
           cli,
           allArgs,
-          { cwd: root, timeout: 300_000 },
+          { cwd: root, timeout: 300_000, maxBuffer: 16 * 1024 * 1024 },
           (err, stdout, stderr) => {
             appendCommandOutput(stdout, stderr);
             if (err) {
@@ -249,13 +253,20 @@ function runWithProgress(
   );
 }
 
+const inFlightRefreshes = new Set<string>();
+
 function silentRefresh(root: string): void {
+  if (inFlightRefreshes.has(root)) {
+    return;
+  }
+  inFlightRefreshes.add(root);
   const cli = getCliCommand(root);
   execFile(
     cli,
     ["refresh"],
-    { cwd: root, timeout: 60_000 },
+    { cwd: root, timeout: 60_000, maxBuffer: 16 * 1024 * 1024 },
     (_err, _stdout, _stderr) => {
+      inFlightRefreshes.delete(root);
       refreshStatusBar(root);
     }
   );

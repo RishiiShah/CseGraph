@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import posixpath
+import threading
 from dataclasses import dataclass
 from importlib import import_module
-from typing import Dict, List, Optional, Set
+from typing import Dict, FrozenSet, List, Optional, Set
 
 from tree_sitter import Language, Node
 
 from csegraph._core.languages.treesitter.config import LanguageConfig
+from csegraph._core.languages.treesitter.nodes import node_text as _node_text
+from csegraph._core.languages.treesitter.symbols import extract_line_doc
 
 
 @dataclass(frozen=True)
@@ -23,22 +27,27 @@ class LazyLanguageMap(dict):
     def __init__(self, loaders: Dict[str, LanguageLoader]) -> None:
         self._loaders = loaders
         self._cache: Dict[str, Language] = {}
+        self._lock = threading.Lock()
 
     def get(self, key, default=None):
-        if key in self._cache:
-            return self._cache[key]
+        with self._lock:
+            if key in self._cache:
+                return self._cache[key]
         loader = self._loaders.get(key)
         if loader is None:
             return default
         module = import_module(loader.module)
         language = Language(getattr(module, loader.function)())
-        self._cache[key] = language
-        return language
+        with self._lock:
+            return self._cache.setdefault(key, language)
 
     def values(self):
-        if not self._cache and self._loaders:
-            self.get(next(iter(self._loaders)))
-        return self._cache.values()
+        with self._lock:
+            first_key = next(iter(self._loaders)) if not self._cache and self._loaders else None
+        if first_key is not None:
+            self.get(first_key)
+        with self._lock:
+            return list(self._cache.values())
 
     def __getitem__(self, key):
         value = self.get(key)
@@ -54,10 +63,6 @@ class LazyLanguageMap(dict):
 
     def __len__(self):
         return len(self._loaders)
-
-
-def _node_text(node: Node) -> str:
-    return node.text.decode("utf-8") if node.text else ""
 
 
 def _string_value(node: Node) -> str:
@@ -374,10 +379,433 @@ def make_go_config() -> LanguageConfig:
     )
 
 
+def _c_extract_imports(root: Node) -> List[str]:
+    imports: Set[str] = set()
+    stack = list(reversed(root.children))
+    while stack:
+        node = stack.pop()
+        if node.type == "preproc_include":
+            path = node.child_by_field_name("path")
+            if path is not None:
+                text = _node_text(path).strip()
+                if len(text) >= 2 and (
+                    (text[0] == '"' and text[-1] == '"') or (text[0] == "<" and text[-1] == ">")
+                ):
+                    text = text[1:-1]
+                if text:
+                    imports.add(text)
+        elif node.type in {"preproc_ifdef", "preproc_if", "preproc_else", "preproc_elif"}:
+            stack.extend(reversed(node.children))
+    return sorted(imports)
+
+
+def _c_module_name(rel_path: str) -> Optional[str]:
+    return rel_path.replace("\\", "/")
+
+
+def _c_resolve_import(
+    import_name: str,
+    module_to_file_id: Dict[str, str],
+    current_module: Optional[str],
+) -> Optional[str]:
+    normalized = import_name.replace("\\", "/").lstrip("./")
+    if current_module:
+        current_dir = posixpath.dirname(current_module.replace("\\", "/"))
+        rel_candidate = posixpath.normpath(posixpath.join(current_dir, import_name))
+        if rel_candidate in module_to_file_id:
+            return module_to_file_id[rel_candidate]
+    for prefix in ("", "include/", "src/", "inc/"):
+        candidate = f"{prefix}{normalized}"
+        if candidate in module_to_file_id:
+            return module_to_file_id[candidate]
+    return None
+
+
+def _extract_named_imports(
+    root: Node,
+    node_types: FrozenSet[str],
+    ident_types: FrozenSet[str],
+    *,
+    descend_types: FrozenSet[str] = frozenset(),
+) -> List[str]:
+    imports: Set[str] = set()
+    stack = list(reversed(root.children))
+    while stack:
+        node = stack.pop()
+        if node.type in node_types:
+            for child in node.named_children:
+                if child.type in ident_types:
+                    name = _node_text(child).strip()
+                    if name:
+                        imports.add(name)
+                    break
+        elif node.type in descend_types:
+            stack.extend(reversed(node.children))
+    return sorted(imports)
+
+
+def _resolve_dotted_import(
+    import_name: str,
+    module_to_file_id: Dict[str, str],
+    _current_module: Optional[str],
+) -> Optional[str]:
+    candidates = [import_name]
+    if "." in import_name:
+        candidates.append(import_name.rsplit(".", 1)[0])
+    for base in list(candidates):
+        for prefix in ("src.", "Sources.", "app.", "lib."):
+            candidates.append(f"{prefix}{base}")
+    for candidate in candidates:
+        if candidate in module_to_file_id:
+            return module_to_file_id[candidate]
+    return None
+
+
+def _ruby_extract_imports(root: Node) -> List[str]:
+    imports: Set[str] = set()
+    stack = list(reversed(root.children))
+    while stack:
+        node = stack.pop()
+        if node.type == "call":
+            method = node.child_by_field_name("method")
+            if method is not None and _node_text(method) in {"require", "require_relative"}:
+                args = node.child_by_field_name("arguments")
+                if args is not None:
+                    for arg in args.named_children:
+                        if arg.type == "string":
+                            val = _string_value(arg)
+                            if val:
+                                imports.add(val)
+        elif node.type in {"module", "class", "body_statement"}:
+            stack.extend(reversed(node.children))
+    return sorted(imports)
+
+
+def _ruby_resolve_import(
+    import_name: str,
+    module_to_file_id: Dict[str, str],
+    current_module: Optional[str],
+) -> Optional[str]:
+    cleaned = import_name.removesuffix(".rb")
+    if cleaned.startswith(".") and current_module:
+        base_parts = current_module.split(".")[:-1]
+        for seg in cleaned.split("/"):
+            if seg == ".":
+                continue
+            if seg == "..":
+                if base_parts:
+                    base_parts.pop()
+            elif seg:
+                base_parts.append(seg)
+        candidate = ".".join(base_parts)
+        if candidate in module_to_file_id:
+            return module_to_file_id[candidate]
+    dotted = cleaned.replace("/", ".")
+    if dotted in module_to_file_id:
+        return module_to_file_id[dotted]
+    lib_dotted = f"lib.{dotted}"
+    return module_to_file_id.get(lib_dotted)
+
+
+def _php_extract_imports(root: Node) -> List[str]:
+    imports: Set[str] = set()
+    stack = list(reversed(root.children))
+    while stack:
+        node = stack.pop()
+        if node.type == "namespace_use_declaration":
+            for child in node.named_children:
+                if child.type == "namespace_use_clause":
+                    for sub in child.named_children:
+                        if sub.type in {"qualified_name", "name"}:
+                            name = _node_text(sub).strip("\\")
+                            if name:
+                                imports.add(name)
+                            break
+        elif node.type in {
+            "require_expression",
+            "require_once_expression",
+            "include_expression",
+            "include_once_expression",
+        }:
+            for sub in node.named_children:
+                if sub.type in {"string", "encapsed_string"}:
+                    val = _string_value(sub)
+                    if val:
+                        imports.add(val)
+        elif node.type in {"expression_statement", "namespace_definition", "compound_statement"}:
+            stack.extend(reversed(node.children))
+    return sorted(imports)
+
+
+def _php_resolve_import(
+    import_name: str,
+    module_to_file_id: Dict[str, str],
+    current_module: Optional[str],
+) -> Optional[str]:
+    cleaned = import_name.replace("\\", "/").removesuffix(".php").strip("/")
+    return _resolve_dotted_import(cleaned.replace("/", "."), module_to_file_id, current_module)
+
+
+def make_c_config() -> LanguageConfig:
+    """Build the C parser configuration."""
+    loaders = {
+        ".c": LanguageLoader("tree_sitter_c"),
+        ".h": LanguageLoader("tree_sitter_c"),
+    }
+    return LanguageConfig(
+        name="c",
+        extensions=tuple(loaders),
+        lang_map=LazyLanguageMap(loaders),
+        class_types=frozenset({"struct_specifier", "union_specifier", "enum_specifier"}),
+        function_types=frozenset({"function_definition"}),
+        call_types=frozenset({"call_expression"}),
+        function_boundary_types=frozenset({"function_definition"}),
+        declaration_wrapper_types=frozenset(
+            {"preproc_ifdef", "preproc_if", "preproc_else", "preproc_elif", "linkage_specification"}
+        ),
+        repeatable_definitions=True,
+        extra_excluded_dirs=frozenset({"build", "cmake-build-debug", "cmake-build-release"}),
+        test_dir_prefixes=("tests/", "test/"),
+        test_file_suffixes=("_test",),
+        extract_imports_fn=_c_extract_imports,
+        module_name_fn=_c_module_name,
+        resolve_import_fn=_c_resolve_import,
+    )
+
+
+def make_cpp_config() -> LanguageConfig:
+    """Build the C++ parser configuration."""
+    loaders = {
+        ext: LanguageLoader("tree_sitter_cpp")
+        for ext in (".cpp", ".cc", ".cxx", ".hpp", ".hh", ".hxx")
+    }
+    return LanguageConfig(
+        name="cpp",
+        extensions=tuple(loaders),
+        lang_map=LazyLanguageMap(loaders),
+        class_types=frozenset(
+            {"class_specifier", "struct_specifier", "union_specifier", "enum_specifier"}
+        ),
+        function_types=frozenset({"function_definition"}),
+        call_types=frozenset({"call_expression"}),
+        function_boundary_types=frozenset({"function_definition", "lambda_expression"}),
+        declaration_wrapper_types=frozenset(
+            {
+                "namespace_definition",
+                "declaration_list",
+                "preproc_ifdef",
+                "preproc_if",
+                "preproc_else",
+                "preproc_elif",
+                "linkage_specification",
+            }
+        ),
+        nested_classes=True,
+        repeatable_definitions=True,
+        heritage_type="base_class_clause",
+        heritage_ident_types=frozenset({"type_identifier", "scoped_type_identifier"}),
+        extra_excluded_dirs=frozenset({"build", "cmake-build-debug", "cmake-build-release"}),
+        test_dir_prefixes=("tests/", "test/"),
+        test_file_suffixes=("_test", "Test"),
+        extract_imports_fn=_c_extract_imports,
+        module_name_fn=_c_module_name,
+        resolve_import_fn=_c_resolve_import,
+    )
+
+
+def make_csharp_config() -> LanguageConfig:
+    """Build the C# parser configuration."""
+    return LanguageConfig(
+        name="csharp",
+        extensions=(".cs",),
+        lang_map=LazyLanguageMap({".cs": LanguageLoader("tree_sitter_c_sharp")}),
+        class_types=frozenset(
+            {
+                "class_declaration",
+                "interface_declaration",
+                "struct_declaration",
+                "enum_declaration",
+                "record_declaration",
+            }
+        ),
+        function_types=frozenset({"method_declaration"}),
+        constructor_types=frozenset({"constructor_declaration"}),
+        call_types=frozenset({"invocation_expression", "object_creation_expression"}),
+        function_boundary_types=frozenset(
+            {
+                "method_declaration",
+                "constructor_declaration",
+                "local_function_statement",
+                "lambda_expression",
+                "anonymous_method_expression",
+            }
+        ),
+        declaration_wrapper_types=frozenset(
+            {"namespace_declaration", "file_scoped_namespace_declaration", "declaration_list"}
+        ),
+        nested_classes=True,
+        repeatable_definitions=True,
+        heritage_type="base_list",
+        heritage_ident_types=frozenset({"identifier", "type_identifier"}),
+        extra_excluded_dirs=frozenset({"bin", "obj", "packages"}),
+        test_dir_prefixes=("tests/", "test/"),
+        test_file_suffixes=("Tests", "Test"),
+        test_name_prefixes=("Test",),
+        extract_imports_fn=lambda root: _extract_named_imports(
+            root,
+            frozenset({"using_directive"}),
+            frozenset({"identifier", "qualified_name"}),
+            descend_types=frozenset(
+                {
+                    "namespace_declaration",
+                    "file_scoped_namespace_declaration",
+                    "declaration_list",
+                }
+            ),
+        ),
+        resolve_import_fn=_resolve_dotted_import,
+    )
+
+
+def make_ruby_config() -> LanguageConfig:
+    """Build the Ruby parser configuration."""
+    return LanguageConfig(
+        name="ruby",
+        extensions=(".rb",),
+        lang_map=LazyLanguageMap({".rb": LanguageLoader("tree_sitter_ruby")}),
+        class_types=frozenset({"class", "module", "singleton_class"}),
+        function_types=frozenset({"method", "singleton_method"}),
+        call_types=frozenset({"call"}),
+        function_boundary_types=frozenset({"method", "singleton_method"}),
+        nested_classes=True,
+        repeatable_definitions=True,
+        superclass_field="superclass",
+        heritage_ident_types=frozenset({"constant", "scope_resolution"}),
+        extra_excluded_dirs=frozenset({"vendor", "tmp", "log"}),
+        test_dir_prefixes=("spec/", "test/", "tests/"),
+        test_file_suffixes=("_spec", "_test"),
+        extract_imports_fn=_ruby_extract_imports,
+        extract_doc_fn=lambda node, lines: extract_line_doc(node, lines, ("#",)),
+        resolve_import_fn=_ruby_resolve_import,
+    )
+
+
+def make_php_config() -> LanguageConfig:
+    """Build the PHP parser configuration."""
+    return LanguageConfig(
+        name="php",
+        extensions=(".php",),
+        lang_map=LazyLanguageMap({".php": LanguageLoader("tree_sitter_php", "language_php")}),
+        class_types=frozenset(
+            {
+                "class_declaration",
+                "interface_declaration",
+                "trait_declaration",
+                "enum_declaration",
+            }
+        ),
+        function_types=frozenset({"function_definition", "method_declaration"}),
+        call_types=frozenset(
+            {
+                "function_call_expression",
+                "member_call_expression",
+                "scoped_call_expression",
+                "object_creation_expression",
+            }
+        ),
+        function_boundary_types=frozenset(
+            {
+                "function_definition",
+                "method_declaration",
+                "anonymous_function_creation_expression",
+                "arrow_function",
+            }
+        ),
+        declaration_wrapper_types=frozenset({"namespace_definition"}),
+        repeatable_definitions=True,
+        heritage_types=frozenset({"base_clause", "class_interface_clause"}),
+        heritage_ident_types=frozenset({"name", "qualified_name"}),
+        extra_excluded_dirs=frozenset({"vendor"}),
+        test_dir_prefixes=("tests/", "test/"),
+        test_file_suffixes=("Test",),
+        extract_imports_fn=_php_extract_imports,
+        resolve_import_fn=_php_resolve_import,
+    )
+
+
+def make_kotlin_config() -> LanguageConfig:
+    """Build the Kotlin parser configuration."""
+    loaders = {
+        ".kt": LanguageLoader("tree_sitter_kotlin"),
+        ".kts": LanguageLoader("tree_sitter_kotlin"),
+    }
+    return LanguageConfig(
+        name="kotlin",
+        extensions=tuple(loaders),
+        lang_map=LazyLanguageMap(loaders),
+        class_types=frozenset({"class_declaration", "object_declaration"}),
+        class_body_types=frozenset({"class_body", "enum_class_body"}),
+        function_types=frozenset({"function_declaration"}),
+        call_types=frozenset({"call_expression"}),
+        function_boundary_types=frozenset(
+            {"function_declaration", "lambda_literal", "anonymous_function"}
+        ),
+        nested_classes=True,
+        repeatable_definitions=True,
+        heritage_type="delegation_specifiers",
+        heritage_ident_types=frozenset({"identifier", "type_identifier"}),
+        extra_excluded_dirs=frozenset({"build", ".gradle", "out"}),
+        test_dir_prefixes=("src/test/", "test/", "tests/"),
+        test_file_suffixes=("Test", "Tests"),
+        extract_imports_fn=lambda root: _extract_named_imports(
+            root,
+            frozenset({"import", "import_header"}),
+            frozenset({"qualified_identifier", "identifier"}),
+        ),
+        resolve_import_fn=_resolve_dotted_import,
+    )
+
+
+def make_swift_config() -> LanguageConfig:
+    """Build the Swift parser configuration."""
+    return LanguageConfig(
+        name="swift",
+        extensions=(".swift",),
+        lang_map=LazyLanguageMap({".swift": LanguageLoader("tree_sitter_swift")}),
+        class_types=frozenset({"class_declaration", "protocol_declaration"}),
+        function_types=frozenset({"function_declaration", "protocol_function_declaration"}),
+        constructor_types=frozenset({"init_declaration"}),
+        call_types=frozenset({"call_expression"}),
+        function_boundary_types=frozenset(
+            {"function_declaration", "init_declaration", "lambda_literal"}
+        ),
+        nested_classes=True,
+        repeatable_definitions=True,
+        heritage_type="inheritance_specifier",
+        heritage_ident_types=frozenset({"type_identifier", "simple_identifier"}),
+        extra_excluded_dirs=frozenset({".build", "DerivedData", "Pods"}),
+        test_dir_prefixes=("Tests/", "tests/", "Test/", "test/"),
+        test_file_suffixes=("Tests", "Test"),
+        extract_imports_fn=lambda root: _extract_named_imports(
+            root,
+            frozenset({"import_declaration"}),
+            frozenset({"identifier", "simple_identifier"}),
+        ),
+        resolve_import_fn=_resolve_dotted_import,
+    )
+
+
 LANGUAGE_FACTORIES = (
     make_python_config,
     make_typescript_config,
     make_rust_config,
     make_java_config,
     make_go_config,
+    make_c_config,
+    make_cpp_config,
+    make_csharp_config,
+    make_ruby_config,
+    make_php_config,
+    make_kotlin_config,
+    make_swift_config,
 )

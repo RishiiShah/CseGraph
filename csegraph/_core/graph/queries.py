@@ -252,20 +252,46 @@ def _adjacent_edges(
 ) -> List[Dict[str, Any]]:
     if not entity_ids:
         return []
-    placeholders = ",".join("?" for _ in entity_ids)
     filters, filter_params = _edge_filters(relations, confidence_tiers)
-    where = [f"(source IN ({placeholders}) OR target IN ({placeholders}))", *filters]
-    rows = index.conn.execute(
-        f"""
-        SELECT source, target, relation, confidence, confidence_tier
-        FROM edges
-        WHERE {" AND ".join(where)}
-        ORDER BY source, relation, target
-        LIMIT ?
-        """,
-        [*entity_ids, *entity_ids, *filter_params, limit],
+    if len(entity_ids) <= 200:
+        placeholders = ",".join("?" for _ in entity_ids)
+        where = [f"(source IN ({placeholders}) OR target IN ({placeholders}))", *filters]
+        rows = index.conn.execute(
+            f"""
+            SELECT source, target, relation, confidence, confidence_tier
+            FROM edges
+            WHERE {" AND ".join(where)}
+            ORDER BY source, relation, target
+            LIMIT ?
+            """,
+            [*entity_ids, *entity_ids, *filter_params, limit],
+        )
+        return [dict(row) for row in rows]
+
+    seen: Dict[tuple[str, str, str], Dict[str, Any]] = {}
+    for offset in range(0, len(entity_ids), 400):
+        batch = entity_ids[offset : offset + 400]
+        placeholders = ",".join("?" for _ in batch)
+        for column in ("source", "target"):
+            where = [f"{column} IN ({placeholders})", *filters]
+            rows = index.conn.execute(
+                f"""
+                SELECT source, target, relation, confidence, confidence_tier
+                FROM edges
+                WHERE {" AND ".join(where)}
+                ORDER BY source, relation, target
+                LIMIT ?
+                """,
+                [*batch, *filter_params, limit],
+            )
+            for row in rows:
+                item = dict(row)
+                seen.setdefault((item["source"], item["relation"], item["target"]), item)
+    ordered = sorted(
+        seen.values(),
+        key=lambda item: (str(item["source"]), str(item["relation"]), str(item["target"])),
     )
-    return [dict(row) for row in rows]
+    return ordered[:limit]
 
 
 def _edges_within(
@@ -282,24 +308,52 @@ def _edges_within(
     edges between its neighbours are dropped."""
     if not entity_ids:
         return []
-    placeholders = ",".join("?" for _ in entity_ids)
     filters, filter_params = _edge_filters(relations, confidence_tiers)
-    where = [
-        f"source IN ({placeholders})",
-        f"target IN ({placeholders})",
-        *filters,
-    ]
-    rows = index.conn.execute(
-        f"""
-        SELECT source, target, relation, confidence, confidence_tier
-        FROM edges
-        WHERE {" AND ".join(where)}
-        ORDER BY CASE WHEN source = ? OR target = ? THEN 0 ELSE 1 END, source, relation, target
-        LIMIT ?
-        """,
-        [*entity_ids, *entity_ids, *filter_params, anchor, anchor, limit],
+    if len(entity_ids) <= 200:
+        placeholders = ",".join("?" for _ in entity_ids)
+        where = [
+            f"source IN ({placeholders})",
+            f"target IN ({placeholders})",
+            *filters,
+        ]
+        rows = index.conn.execute(
+            f"""
+            SELECT source, target, relation, confidence, confidence_tier
+            FROM edges
+            WHERE {" AND ".join(where)}
+            ORDER BY CASE WHEN source = ? OR target = ? THEN 0 ELSE 1 END, source, relation, target
+            LIMIT ?
+            """,
+            [*entity_ids, *entity_ids, *filter_params, anchor, anchor, limit],
+        )
+        return [dict(row) for row in rows]
+
+    entity_set = set(entity_ids)
+    collected: List[Dict[str, Any]] = []
+    for offset in range(0, len(entity_ids), 400):
+        batch = entity_ids[offset : offset + 400]
+        placeholders = ",".join("?" for _ in batch)
+        where = [f"source IN ({placeholders})", *filters]
+        rows = index.conn.execute(
+            f"""
+            SELECT source, target, relation, confidence, confidence_tier
+            FROM edges
+            WHERE {" AND ".join(where)}
+            """,
+            [*batch, *filter_params],
+        )
+        for row in rows:
+            if row["target"] in entity_set:
+                collected.append(dict(row))
+    collected.sort(
+        key=lambda item: (
+            0 if item["source"] == anchor or item["target"] == anchor else 1,
+            str(item["source"]),
+            str(item["relation"]),
+            str(item["target"]),
+        )
     )
-    return [dict(row) for row in rows]
+    return collected[:limit]
 
 
 def _entities_by_id(
@@ -309,16 +363,21 @@ def _entities_by_id(
     ids = list(dict.fromkeys(entity_ids))
     if not ids:
         return {}
-    placeholders = ",".join("?" for _ in ids)
-    rows = index.conn.execute(
-        f"""
-        SELECT id, type, name, path, start_line, end_line
-        FROM entities
-        WHERE id IN ({placeholders})
-        """,
-        ids,
-    )
-    return {str(row["id"]): dict(row) for row in rows}
+    entities: Dict[str, Dict[str, Any]] = {}
+    for offset in range(0, len(ids), 400):
+        batch = ids[offset : offset + 400]
+        placeholders = ",".join("?" for _ in batch)
+        rows = index.conn.execute(
+            f"""
+            SELECT id, type, name, path, start_line, end_line
+            FROM entities
+            WHERE id IN ({placeholders})
+            """,
+            batch,
+        )
+        for row in rows:
+            entities[str(row["id"])] = dict(row)
+    return entities
 
 
 def _resolve_graph_node(

@@ -140,7 +140,15 @@ def _go_value_type(value: Optional[Node], imports: Dict[str, str]) -> str:
     if value.type == "call_expression":
         function = value.child_by_field_name("function")
         if function is not None and function.type == "identifier":
-            return f"call:.|{node_text(function)}"
+            fn_name = node_text(function)
+            if fn_name == "new":
+                args = value.child_by_field_name("arguments")
+                if args is not None:
+                    first = next((c for c in args.children if c.is_named), None)
+                    new_type = _go_type_name(first, imports)
+                    if new_type:
+                        return new_type
+            return f"call:.|{fn_name}"
         if function is not None and function.type == "selector_expression":
             operand = function.child_by_field_name("operand")
             field = function.child_by_field_name("field")
@@ -281,13 +289,25 @@ def go_call_form(node: Node, function: Node) -> Dict[str, str]:
             }
         declared = _go_declared_type(node, text, imports)
         return {"form": "member", "receiver_type": declared} if declared else {"form": "member"}
-    if operand.type == "selector_expression" and receiver_name:
+    if operand.type == "call_expression":
+        declared = _go_value_type(operand, imports)
+        if declared:
+            return {"form": "member", "receiver_type": declared}
+    if operand.type == "selector_expression":
         base = operand.child_by_field_name("operand")
         field = operand.child_by_field_name("field")
-        if base is not None and field is not None and node_text(base) == receiver_name:
-            declared = _go_field_type(node, receiver_type, node_text(field), imports)
-            if declared:
-                return {"form": "member", "receiver_type": declared}
+        if base is not None and field is not None and base.type == "identifier":
+            base_name = node_text(base)
+            if receiver_name and base_name == receiver_name:
+                base_type = receiver_type
+            else:
+                base_type = _go_declared_type(node, base_name, imports)
+            if base_type and not base_type.startswith("call:"):
+                declared = _go_field_type(
+                    node, base_type.rsplit(".", 1)[-1], node_text(field), imports
+                )
+                if declared:
+                    return {"form": "member", "receiver_type": declared}
     if operand.type in {"composite_literal", "unary_expression", "parenthesized_expression"}:
         value: Optional[Node] = operand
         while value is not None and value.type in {"unary_expression", "parenthesized_expression"}:

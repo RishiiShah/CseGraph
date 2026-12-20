@@ -17,6 +17,7 @@ class LanguageConfig:
 
     class_body_field: str = "body"
     class_body_type: str = ""
+    class_body_types: FrozenSet[str] = frozenset()
     class_name_field: str = "name"
 
     declaration_wrapper_types: FrozenSet[str] = frozenset()
@@ -59,6 +60,7 @@ class LanguageConfig:
     class_wrapper_types: FrozenSet[str] = frozenset()
 
     heritage_type: str = ""
+    heritage_types: FrozenSet[str] = frozenset()
     heritage_ident_types: FrozenSet[str] = frozenset({"identifier", "type_identifier"})
     superclass_field: str = ""
     interfaces_field: str = ""

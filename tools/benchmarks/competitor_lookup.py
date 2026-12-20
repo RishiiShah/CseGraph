@@ -29,6 +29,7 @@ from __future__ import annotations
 import argparse
 import ast
 import json
+import math
 import os
 import re
 import shutil
@@ -508,9 +509,12 @@ class Runner:
 
 def _group_rss_mb(pgid: int) -> float:
     """Resident memory, in MB, of every process in a process group."""
-    listing = subprocess.run(
-        ["ps", "-axo", "pgid=,rss="], capture_output=True, text=True, check=False
-    ).stdout
+    try:
+        listing = subprocess.run(
+            ["ps", "-axo", "pgid=,rss="], capture_output=True, text=True, check=False
+        ).stdout
+    except OSError:
+        return 0.0
     total = 0
     for line in listing.splitlines():
         parts = line.split()
@@ -833,7 +837,26 @@ TOOLS: dict[str, Callable[[str, Runner], Tool]] = {
 # ---------------------------------------------------------------- scoring
 
 
-def score(target: Target, answer: Answer, encoding: tiktoken.Encoding) -> dict[str, Any]:
+def get_token_encoder(name: str = "o200k_base") -> Any | None:
+    try:
+        return tiktoken.get_encoding(name)
+    except Exception:
+        return None
+
+
+def count_tokens(text: str, encoding: Any | None = None) -> int:
+    if encoding is not None:
+        return len(encoding.encode(text))
+    return max(1, math.ceil(len(text) / 3))
+
+
+def score(
+    target: Target,
+    answer: Answer,
+    encoding: Any | None,
+    *,
+    baseline_tokens: int | None = None,
+) -> dict[str, Any]:
     truth = set(target.callers)
     found = answer.callers
     hit = len(found & truth)
@@ -843,7 +866,8 @@ def score(target: Target, answer: Answer, encoding: tiktoken.Encoding) -> dict[s
         and answer.line is not None
         and first <= int(answer.line) <= target.line + 2
     )
-    return {
+    tokens = count_tokens(answer.raw, encoding)
+    row: dict[str, Any] = {
         "name": target.name,
         "definition_ok": definition_ok,
         "definition": [answer.path, answer.line],
@@ -852,8 +876,12 @@ def score(target: Target, answer: Answer, encoding: tiktoken.Encoding) -> dict[s
         "found": len(found),
         "expected": len(truth),
         "seconds": round(answer.seconds, 3),
-        "tokens": len(encoding.encode(answer.raw)),
+        "tokens": tokens,
     }
+    if baseline_tokens is not None and baseline_tokens > 0:
+        row["baseline_tokens"] = baseline_tokens
+        row["compression_ratio"] = round(baseline_tokens / max(1, tokens), 2)
+    return row
 
 
 def summarize(
@@ -865,7 +893,10 @@ def summarize(
         precision, recall = q["precision"] or 0.0, q["recall"]
         f1.append(0.0 if precision + recall == 0 else 2 * precision * recall / (precision + recall))
     seconds = latencies if latencies else [q["seconds"] for q in queries]
-    return {
+    correct_defs = sum(1 for q in queries if q["definition_ok"])
+    total_tokens = sum(q["tokens"] for q in queries)
+    ratios = [q["compression_ratio"] for q in queries if q.get("compression_ratio") is not None]
+    summary: dict[str, Any] = {
         "queries": len(queries),
         "definition_rate": round(sum(q["definition_ok"] for q in queries) / len(queries), 3),
         "caller_recall": round(statistics.mean(q["recall"] for q in queries), 3),
@@ -875,7 +906,11 @@ def summarize(
         "query_p95_s": round(percentile(seconds, 95), 3),
         "query_p99_s": round(percentile(seconds, 99), 3),
         "tokens_mean": round(statistics.mean(q["tokens"] for q in queries), 1),
+        "tokens_per_correct": round(total_tokens / correct_defs, 1) if correct_defs else None,
     }
+    if ratios:
+        summary["compression_ratio_mean"] = round(statistics.mean(ratios), 2)
+    return summary
 
 
 def ambiguity_summary(outcomes: list[str]) -> dict[str, Any]:
@@ -952,7 +987,7 @@ def main(argv: list[str] | None = None) -> int:
         _validate_benchmark_source(REPO_ROOT / rel)
         if not (REPO_ROOT / rel).is_dir():
             raise SystemExit(f"missing {rel}; run tools/bootstrap_benchmark_sandbox.py first")
-    encoding = tiktoken.get_encoding("o200k_base")
+    encoding = get_token_encoder("o200k_base")
     with tempfile.TemporaryDirectory(prefix="competitor_lookup_") as tmp:
         work = Path(tmp)
         home = work / "home"

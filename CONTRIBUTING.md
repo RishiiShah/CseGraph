@@ -152,7 +152,9 @@ tools/                        # Maintainer utilities and focused benchmark packa
 
 Built-in language support uses Tree-sitter grammar packages and private
 `LanguageSpec` entries. CseGraph 2.x ships Python, JavaScript, TypeScript, Rust, Java,
-and Go support. Each added language comes with measured evidence (see step 7).
+and Go with compiler-resolved benchmarks, plus name-based support for C, C++, C#,
+Ruby, PHP, Kotlin, and Swift. Each language with a compiler-resolved benchmark comes
+with measured evidence (see step 7).
 
 1. Add the grammar package as a runtime dependency in `pyproject.toml`.
 2. Add a `LanguageSpec` and factory in

@@ -37,34 +37,64 @@ _COMMON_MEMBER_NAMES = (
     | frozenset(
         {
             "apply",
+            "also",
+            "begin",
             "bind",
+            "c_str",
             "call",
             "catch",
+            "clone",
             "close",
+            "compareTo",
+            "contains",
+            "Dispose",
+            "each",
             "emit",
+            "emplace_back",
+            "empty",
+            "end",
+            "Equals",
+            "equals",
             "filter",
             "find",
+            "first",
             "forEach",
             "get",
+            "GetHashCode",
             "has",
+            "hashCode",
             "includes",
+            "isEmpty",
+            "last",
+            "length",
+            "let",
             "log",
             "map",
             "on",
             "open",
             "push",
+            "push_back",
+            "puts",
             "read",
             "reduce",
             "run",
             "send",
             "set",
+            "size",
             "slice",
             "some",
             "splice",
             "start",
             "stop",
             "then",
+            "to_a",
+            "to_h",
+            "to_i",
+            "to_s",
+            "ToString",
             "toString",
+            "unwrap",
+            "WriteLine",
             "write",
         }
     )
@@ -381,13 +411,19 @@ def _resolve_call_target(
 
 
 _JS_FAMILY_SUFFIXES = frozenset({".js", ".mjs", ".cjs", ".jsx", ".ts", ".mts", ".cts", ".tsx"})
+_C_CPP_FAMILY_SUFFIXES = frozenset({".c", ".h", ".cpp", ".cc", ".cxx", ".hpp", ".hh", ".hxx"})
+_KOTLIN_FAMILY_SUFFIXES = frozenset({".kt", ".kts"})
 
 
 def _language_family(file_id: str) -> str:
-    """Files whose code can call each other directly: Python, or JavaScript and TypeScript."""
+    """Files whose code can call each other directly."""
     suffix = Path(file_id.removeprefix("file::")).suffix.lower()
     if suffix in _JS_FAMILY_SUFFIXES:
         return "js"
+    if suffix in _C_CPP_FAMILY_SUFFIXES:
+        return "c_cpp"
+    if suffix in _KOTLIN_FAMILY_SUFFIXES:
+        return "kotlin"
     return "py" if suffix in {".py", ".pyi"} else suffix
 
 

@@ -58,6 +58,7 @@ class RefreshLease:
     def release(self, repo_root: str, owner: str) -> None:
         index = ProjectIndex(self.db_path)
         try:
+            index.conn.execute("BEGIN IMMEDIATE")
             index.conn.execute(
                 "DELETE FROM refresh_leases WHERE repo_root = ? AND owner = ?",
                 (repo_root, owner),

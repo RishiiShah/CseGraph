@@ -128,6 +128,8 @@ class IndexService:
             if lease_owner and not _target_lease_owned(target_path, repo_root, lease_owner):
                 raise RuntimeError("Lease ownership was lost before index replacement.")
             os.replace(build_path, target_path)
+            for sidecar in (Path(f"{target_path}-wal"), Path(f"{target_path}-shm")):
+                sidecar.unlink(missing_ok=True)
             replaced = True
             return IndexResult(
                 files_indexed=len(parsed_files),
@@ -360,7 +362,7 @@ class RefreshService:
                     symbol_count=symbol_count,
                 )
                 index.set_refresh_summary(changed, deleted, dep_files)
-                if lease_owner and index.lease_owner(str(repo_root)) != lease_owner:
+                if lease_owner and not index.verify_lease(str(repo_root), lease_owner):
                     raise RuntimeError("Lease ownership was lost before commit.")
                 index.bump_index_revision()
             seed_roles: Dict[str, str] = {}
@@ -447,6 +449,7 @@ def _target_lease_owned(db_path: Path, repo_root: str, owner: str) -> bool:
         return False
     try:
         with closing(sqlite3.connect(db_path)) as conn:
+            conn.execute("PRAGMA busy_timeout = 5000")
             row = conn.execute(
                 """
                 SELECT owner, expires_at

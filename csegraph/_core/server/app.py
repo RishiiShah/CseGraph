@@ -28,6 +28,8 @@ def _db_path(repo: str) -> str:
 
 
 def _validate_tool_arguments(name: str, arguments: dict[str, Any]) -> None:
+    if not isinstance(arguments, dict):
+        raise ValueError(f"{name} arguments must be an object")
     tool = next(tool for tool in TOOLS if tool.name == name)
     schema = tool.inputSchema
     properties = set((schema.get("properties") or {}).keys())
@@ -65,6 +67,9 @@ def _validate_value(tool: str, key: str, value: Any, spec: dict[str, Any]) -> No
             raise ValueError(f"{tool}.{key} must be at least {spec['minimum']}")
         if "maximum" in spec and value > spec["maximum"]:
             raise ValueError(f"{tool}.{key} must be at most {spec['maximum']}")
+    if expected == "array" and isinstance(spec.get("items"), dict):
+        for index, item in enumerate(value):
+            _validate_value(tool, f"{key}[{index}]", item, spec["items"])
 
 
 def _handle_tool(

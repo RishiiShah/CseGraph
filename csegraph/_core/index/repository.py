@@ -57,6 +57,7 @@ class ProjectIndex:
                         raise
                     time.sleep(0.01)
         self._in_transaction = False
+        self._savepoint_depth = 0
 
     def close(self) -> None:
         self.conn.close()
@@ -64,7 +65,18 @@ class ProjectIndex:
     @contextlib.contextmanager
     def atomic_write(self) -> Iterator[None]:
         if self._in_transaction:
-            yield
+            self._savepoint_depth += 1
+            name = f"csegraph_sp_{self._savepoint_depth}"
+            self.conn.execute(f"SAVEPOINT {name}")
+            try:
+                yield
+                self.conn.execute(f"RELEASE SAVEPOINT {name}")
+            except Exception:
+                self.conn.execute(f"ROLLBACK TO SAVEPOINT {name}")
+                self.conn.execute(f"RELEASE SAVEPOINT {name}")
+                raise
+            finally:
+                self._savepoint_depth -= 1
             return
 
         # Commit any implicitly started transaction by Python's DB-API
@@ -79,6 +91,7 @@ class ProjectIndex:
             raise
         finally:
             self._in_transaction = False
+        self._savepoint_depth = 0
 
     def _commit(self) -> None:
         if not self._in_transaction:
@@ -351,36 +364,37 @@ class ProjectIndex:
             )
         ]
         node_ids = [file_id, *symbol_ids]
-        placeholders = ",".join("?" for _ in node_ids)
-
         # An edge belongs to the file whose parse creates it, and only that file's edges are
         # rebuilt when it is written again. Most relations are created by their source's file;
         # `tested_by` and `decorates` are created by their target's (the test, the decorated
         # function). Deleting those by source lost every one whose target file was not
         # re-parsed.
         reverse = ",".join("?" for _ in _TARGET_OWNED_RELATIONS)
-        self.conn.execute(
-            f"DELETE FROM edges WHERE source IN ({placeholders}) AND relation NOT IN ({reverse})",
-            [*node_ids, *_TARGET_OWNED_RELATIONS],
-        )
-        self.conn.execute(
-            f"DELETE FROM edges WHERE target IN ({placeholders}) AND relation IN ({reverse})",
-            [*node_ids, *_TARGET_OWNED_RELATIONS],
-        )
-        if remove_incoming:
+        for offset in range(0, len(node_ids), 400):
+            batch = node_ids[offset : offset + 400]
+            placeholders = ",".join("?" for _ in batch)
             self.conn.execute(
-                f"DELETE FROM edges WHERE target IN ({placeholders})",
-                node_ids,
+                f"DELETE FROM edges WHERE source IN ({placeholders}) AND relation NOT IN ({reverse})",
+                [*batch, *_TARGET_OWNED_RELATIONS],
+            )
+            self.conn.execute(
+                f"DELETE FROM edges WHERE target IN ({placeholders}) AND relation IN ({reverse})",
+                [*batch, *_TARGET_OWNED_RELATIONS],
+            )
+            if remove_incoming:
+                self.conn.execute(
+                    f"DELETE FROM edges WHERE target IN ({placeholders})",
+                    batch,
+                )
+            self.conn.execute(
+                f"DELETE FROM lexical_documents WHERE node_id IN ({placeholders})",
+                batch,
+            )
+            self.conn.execute(
+                f"DELETE FROM summaries WHERE node_id IN ({placeholders})",
+                batch,
             )
         self.conn.execute("DELETE FROM files WHERE id = ?", (file_id,))
-        self.conn.execute(
-            f"DELETE FROM lexical_documents WHERE node_id IN ({placeholders})",
-            node_ids,
-        )
-        self.conn.execute(
-            f"DELETE FROM summaries WHERE node_id IN ({placeholders})",
-            node_ids,
-        )
         self._commit()
         return symbol_ids
 

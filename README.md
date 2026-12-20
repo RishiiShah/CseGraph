@@ -9,7 +9,7 @@ CseGraph 2.x uses a versioned index schema:
 - the index schema is `csegraph-sqlite-v13`;
 - Rebuild an index from another schema with `csegraph index`;
 - there is no schema migration path;
-- indexed source languages are Python, JavaScript, TypeScript, Rust, Java, and Go;
+- indexed source languages are Python, JavaScript, TypeScript, Rust, Java, Go, C, C++, C#, Ruby, PHP, Kotlin, and Swift;
 - the public surface is nine CLI commands and six strict MCP tools.
 
 ## Install

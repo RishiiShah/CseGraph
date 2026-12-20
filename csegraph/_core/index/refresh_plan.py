@@ -68,20 +68,23 @@ def _read_refresh_impact(
 ) -> List[Dict[str, object]]:
     if not rel_paths:
         return []
-    placeholders = ",".join("?" for _ in rel_paths)
-    snapshots = [
-        dict(row)
-        for row in index.conn.execute(
-            f"""
-            SELECT
-                s.id AS symbol_id
-            FROM symbols AS s
-            JOIN files AS f ON f.id = s.file_id
-            WHERE f.path IN ({placeholders})
-            """,
-            tuple(rel_paths),
+    snapshots: List[Dict[str, object]] = []
+    for offset in range(0, len(rel_paths), 400):
+        batch = rel_paths[offset : offset + 400]
+        placeholders = ",".join("?" for _ in batch)
+        snapshots.extend(
+            dict(row)
+            for row in index.conn.execute(
+                f"""
+                SELECT
+                    s.id AS symbol_id
+                FROM symbols AS s
+                JOIN files AS f ON f.id = s.file_id
+                WHERE f.path IN ({placeholders})
+                """,
+                tuple(batch),
+            )
         )
-    ]
     return snapshots
 
 
@@ -98,55 +101,52 @@ def _find_dependent_files(
     if not changed_node_ids or limit <= 0:
         return [], False
 
-    changed_values = ",".join("(?)" for _ in changed_node_ids)
-    processed = sorted(already_processed)
-    processed_filter = ""
-    if processed:
-        processed_filter = f"AND path NOT IN ({','.join('?' for _ in processed)})"
-    rows = index.conn.execute(
-        f"""
-        WITH changed(id) AS (
-            VALUES {changed_values}
-        ),
-        dependent_ids(id) AS (
-            SELECT e.source
-            FROM changed AS c
-            JOIN edges AS e ON e.target = c.id
-            WHERE e.relation IN ('calls', 'imports', 'inherits')
-            UNION
-            SELECT e.target
-            FROM changed AS c
-            JOIN edges AS e ON e.source = c.id
-            WHERE e.relation IN ('tested_by', 'decorates')
-        ),
-        resolved_paths(path) AS (
-            SELECT COALESCE(
-                (
-                    SELECT f.path
-                    FROM files AS f
-                    WHERE f.id = d.id
-                ),
-                (
-                    SELECT f.path
-                    FROM symbols AS s
-                    JOIN files AS f ON f.id = s.file_id
-                    WHERE s.id = d.id
+    candidate_paths: set[str] = set()
+    for offset in range(0, len(changed_node_ids), 400):
+        batch = changed_node_ids[offset : offset + 400]
+        changed_values = ",".join("(?)" for _ in batch)
+        rows = index.conn.execute(
+            f"""
+            WITH changed(id) AS (
+                VALUES {changed_values}
+            ),
+            dependent_ids(id) AS (
+                SELECT e.source
+                FROM changed AS c
+                JOIN edges AS e ON e.target = c.id
+                WHERE e.relation IN ('calls', 'imports', 'inherits')
+                UNION
+                SELECT e.target
+                FROM changed AS c
+                JOIN edges AS e ON e.source = c.id
+                WHERE e.relation IN ('tested_by', 'decorates')
+            ),
+            resolved_paths(path) AS (
+                SELECT COALESCE(
+                    (
+                        SELECT f.path
+                        FROM files AS f
+                        WHERE f.id = d.id
+                    ),
+                    (
+                        SELECT f.path
+                        FROM symbols AS s
+                        JOIN files AS f ON f.id = s.file_id
+                        WHERE s.id = d.id
+                    )
                 )
+                FROM dependent_ids AS d
             )
-            FROM dependent_ids AS d
-        )
-        SELECT DISTINCT path
-        FROM resolved_paths
-        WHERE path IS NOT NULL
-        {processed_filter}
-        ORDER BY path
-        LIMIT ?
-        """,
-        (*changed_node_ids, *processed, limit + 1),
-    ).fetchall()
+            SELECT DISTINCT path
+            FROM resolved_paths
+            WHERE path IS NOT NULL
+            """,
+            tuple(batch),
+        ).fetchall()
+        candidate_paths.update(str(row["path"]) for row in rows)
 
-    dep_paths = [str(row["path"]) for row in rows]
-    cap_hit = len(rows) > limit
+    dep_paths = sorted(candidate_paths - already_processed)
+    cap_hit = len(dep_paths) > limit
     return dep_paths[:limit], cap_hit
 
 

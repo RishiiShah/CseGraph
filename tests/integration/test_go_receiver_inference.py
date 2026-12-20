@@ -38,6 +38,7 @@ FILES = {
         '\t"example.com/fix/sub"\n'
         ")\n\n"
         "var shared = NewPool()\n\n"
+        "type Holder struct { pool *Pool }\n\n"
         "func FromConstructor() int { p := NewPool(); return p.Get() }\n\n"
         "func FromPair() int { p, _ := NewPair(); return p.Get() }\n\n"
         "func FromOtherPackage() error { t := sub.NewThing(); return t.Close() }\n\n"
@@ -45,6 +46,10 @@ FILES = {
         "func FromCommaOk(v interface{}) error { t, _ := v.(*sub.Thing); return t.Close() }\n\n"
         "func FromPackageVar() int { return shared.Get() }\n\n"
         "func FromVarInit() int { var p = NewPool(); return p.Get() }\n\n"
+        "func FromChainedCall() int { return NewPool().Get() }\n\n"
+        "func FromOtherPkgChain() error { return sub.NewThing().Close() }\n\n"
+        "func FromNewBuiltin() int { p := new(Pool); return p.Get() }\n\n"
+        "func FromFieldAccess(h *Holder) int { return h.pool.Get() }\n\n"
         "func StdBuffer() int { var b bytes.Buffer; return b.Len() }\n\n"
         "func StdReader(v interface{}) error { r := v.(interface{ Close() error }); return r.Close() }\n"
     ),
@@ -85,6 +90,10 @@ def calls(tmp_path: Path) -> dict[str, set[str]]:
         ("FromCommaOk", "Thing.Close"),
         ("FromPackageVar", "Pool.Get"),
         ("FromVarInit", "Pool.Get"),
+        ("FromChainedCall", "Pool.Get"),
+        ("FromOtherPkgChain", "Thing.Close"),
+        ("FromNewBuiltin", "Pool.Get"),
+        ("FromFieldAccess", "Pool.Get"),
     ],
 )
 def test_receiver_type_from_the_source_reaches_the_method(calls, caller: str, method: str) -> None:
