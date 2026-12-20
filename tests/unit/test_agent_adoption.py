@@ -5,11 +5,14 @@ from pathlib import Path
 from tools.benchmarks.agent_adoption import _log_prompt_hooks, invokes, parse_stream
 
 
-def _assistant(*blocks: dict, tokens: int = 10) -> str:
+def _assistant(*blocks: dict, tokens: int = 10, output_tokens: int = 5) -> str:
     return json.dumps(
         {
             "type": "assistant",
-            "message": {"usage": {"input_tokens": tokens}, "content": list(blocks)},
+            "message": {
+                "usage": {"input_tokens": tokens, "output_tokens": output_tokens},
+                "content": list(blocks),
+            },
         }
     )
 
@@ -35,6 +38,9 @@ def test_parse_stream_counts_each_way_of_using_the_tool() -> None:
     assert agent["tool_used"] is True
     assert agent["first_tool_turn"] == 2
     assert agent["tool_calls"] == 4
+    assert agent["exploratory_calls"] == 1
+    assert agent["exploratory_ratio"] == 0.25
+    assert agent["output_tokens"] == 20
     assert agent["ctx_sum"] == 50
     assert agent["ctx_peak"] == 20
     assert agent["num_turns"] == 5

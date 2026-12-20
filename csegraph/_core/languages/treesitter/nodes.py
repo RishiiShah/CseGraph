@@ -1,11 +1,27 @@
 from __future__ import annotations
 
 import re
+import threading
 from typing import Dict, List, Optional
 
-from tree_sitter import Node
+from tree_sitter import Language, Node, Parser
 
 from csegraph._core.languages.types import ParsedReference
+
+_THREAD_PARSERS = threading.local()
+
+
+def parser_for(lang: Language) -> Parser:
+    cache: Dict[int, Parser] | None = getattr(_THREAD_PARSERS, "parsers", None)
+    if cache is None:
+        cache = {}
+        _THREAD_PARSERS.parsers = cache
+    key = id(lang)
+    parser = cache.get(key)
+    if parser is None:
+        parser = Parser(lang)
+        cache[key] = parser
+    return parser
 
 
 def node_text(node: Node) -> str:
@@ -21,6 +37,8 @@ def type_name(node: Node) -> str:
             inner = node.child_by_field_name("name")
         elif node.type in {"reference_type", "pointer_type"}:
             inner = node.child_by_field_name("type")
+        elif node.type == "user_type":
+            inner = next((c for c in node.named_children if c.type != "type_arguments"), None)
         else:
             break
         if inner is None:
@@ -29,15 +47,40 @@ def type_name(node: Node) -> str:
     return node_text(node)
 
 
+def _innermost_declarator(node: Node) -> Optional[Node]:
+    decl = node.child_by_field_name("declarator")
+    while decl is not None:
+        inner = decl.child_by_field_name("declarator")
+        if inner is None:
+            return decl
+        decl = inner
+    return None
+
+
+def qualified_method_name(node: Node) -> Optional[tuple[str, str]]:
+    """Return ``(class_name, method_name)`` for an out-of-class ``Class::method`` declarator."""
+    decl = _innermost_declarator(node)
+    if decl is not None and decl.type == "qualified_identifier":
+        scope = decl.child_by_field_name("scope")
+        qname = decl.child_by_field_name("name")
+        if scope is not None and qname is not None:
+            cls = node_text(scope).rsplit("::", 1)[-1]
+            method = node_text(qname)
+            if cls and method:
+                return cls, method
+    return None
+
+
 def name_of(node: Node, field: str = "name") -> str:
     name_node = node.child_by_field_name(field)
     if name_node:
         return node_text(name_node)
-    decl = node.child_by_field_name("declarator")
-    if decl:
-        inner = decl.child_by_field_name("declarator")
-        if inner:
-            return node_text(inner)
+    decl = _innermost_declarator(node)
+    if decl is not None:
+        if decl.type == "qualified_identifier":
+            qname = decl.child_by_field_name("name")
+            if qname is not None:
+                return node_text(qname)
         return node_text(decl)
     return ""
 
@@ -47,6 +90,14 @@ _MAX_SIGNATURE_CHARS = 300
 ITEM_KEYWORD = re.compile(rb"\b(fn|impl|struct|enum|trait|mod)\b")
 
 
+def _byte_col_to_char(line: str, byte_col: int) -> int:
+    if byte_col <= 0:
+        return 0
+    if line.isascii():
+        return min(byte_col, len(line))
+    return len(line.encode("utf-8")[:byte_col].decode("utf-8", errors="ignore"))
+
+
 def signature_from_node(node: Node, lines: List[str]) -> str:
     start = node.start_point[0]
     if start < len(lines):
@@ -54,7 +105,7 @@ def signature_from_node(node: Node, lines: List[str]) -> str:
         if len(first) > _MAX_SIGNATURE_CHARS:
             # A minified bundle puts every function on one line: start at this node's own
             # column, stop at its body, and cap the length.
-            first = first[node.start_point[1] :]
+            first = first[_byte_col_to_char(first, node.start_point[1]) :]
             body = first.find("{")
             if 0 < body:
                 first = first[:body]
@@ -96,13 +147,14 @@ def exact_source_of(node: Node, lines: List[str]) -> str:
     if start_row >= len(lines):
         return ""
     if start_row == end_row:
-        return lines[start_row][start_col:end_col]
+        line = lines[start_row]
+        return line[_byte_col_to_char(line, start_col) : _byte_col_to_char(line, end_col)]
     selected = lines[start_row : min(end_row + 1, len(lines))]
     if not selected:
         return ""
-    selected[0] = selected[0][start_col:]
+    selected[0] = selected[0][_byte_col_to_char(selected[0], start_col) :]
     if end_row < len(lines):
-        selected[-1] = selected[-1][:end_col]
+        selected[-1] = selected[-1][: _byte_col_to_char(selected[-1], end_col)]
     return "\n".join(selected)
 
 

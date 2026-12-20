@@ -32,16 +32,19 @@ def read_source_lines(
     try:
         with open(resolved, encoding="utf-8", newline="") as fh:
             for number in range(1, max(0, end_line) + 1):
+                if number < max(1, start_line):
+                    if not fh.readline():
+                        break
+                    continue
                 line = fh.readline(max_chars + 1 if max_chars is not None else -1)
                 if not line:
                     break
                 if max_chars is not None and len(line) > max_chars:
                     raise OverflowError("source line exceeds max_chars")
-                if number >= max(1, start_line):
-                    size += len(line)
-                    if max_chars is not None and size > max_chars:
-                        raise OverflowError("source range exceeds max_chars")
-                    lines.append(line)
-    except OSError:
+                size += len(line)
+                if max_chars is not None and size > max_chars:
+                    raise OverflowError("source range exceeds max_chars")
+                lines.append(line)
+    except (OSError, UnicodeDecodeError):
         return None
     return "".join(lines)

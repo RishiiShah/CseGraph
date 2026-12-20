@@ -18,7 +18,7 @@
 
 ## CseGraph Checklist
 
-- [ ] Keeps the public package boundary to `csegraph` and documented facade exports.
-- [ ] Does not commit generated or local-only files such as `.csegraph/`, `.scratch/`, `.vscode/`, `dist/`, `build/`, `*.egg-info/`, `*.vsix`, or `csegraph-vscode/out/`.
-- [ ] Notes any local-first/privacy impact, including log/output changes.
-- [ ] Updates docs or examples when CLI, MCP, SDK, or extension behavior changes.
+- [ ] Keep the public package boundary to `csegraph` and documented facade exports.
+- [ ] Do not commit generated or local-only files such as `.csegraph/`, `.scratch/`, `.vscode/`, `dist/`, `build/`, `*.egg-info/`, `*.vsix`, or `csegraph-vscode/out/`.
+- [ ] Note any local-first/privacy impact, including log/output changes.
+- [ ] Update docs or examples when CLI, MCP, SDK, or extension behavior changes.

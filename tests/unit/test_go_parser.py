@@ -111,7 +111,7 @@ def test_call_forms_follow_imports_and_written_types(tmp_path: Path) -> None:
     assert by_name["helper"][0]["form"] == "self"
     assert by_name["helper"][1]["receiver_type"] == "Pool"
     gets = [m.get("receiver_type") for m in by_name["Get"]]
-    assert gets == ["Cache", "Cache", "Cache", "Cache", None]
+    assert gets == ["Cache", "Cache", "Cache", "Cache", "call:.|unknown"]
     assert by_name["Write"][0]["receiver_type"] == "bytes.Buffer"
     assert by_name["Do"][0]["package_dir"] == "sub"
     assert by_name["Println"][0]["package_dir"] == "<external>"

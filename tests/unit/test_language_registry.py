@@ -61,7 +61,21 @@ def test_unknown_extension_and_language_raise():
 
 @pytest.mark.parametrize(
     ("extension", "language"),
-    [(".py", "python"), (".ts", "typescript"), (".tsx", "typescript")],
+    [
+        (".py", "python"),
+        (".ts", "typescript"),
+        (".tsx", "typescript"),
+        (".c", "c"),
+        (".h", "c"),
+        (".cpp", "cpp"),
+        (".hpp", "cpp"),
+        (".cs", "csharp"),
+        (".rb", "ruby"),
+        (".php", "php"),
+        (".kt", "kotlin"),
+        (".kts", "kotlin"),
+        (".swift", "swift"),
+    ],
 )
 def test_builtin_parsers_and_tokenizers_registered_on_import(extension, language):
     from csegraph._core.languages import registry
@@ -104,9 +118,22 @@ def test_parser_specific_excluded_dirs_do_not_prune_other_languages(tmp_path):
     assert (csharp_parser, package_dir / "Program.cs") not in pairs
 
 
-def test_language_factories_are_the_five_supported_languages():
+def test_language_factories_are_the_supported_languages():
     from csegraph._core.languages.treesitter import languages
 
     names = [factory().name for factory in languages.LANGUAGE_FACTORIES]
 
-    assert names == ["python", "typescript", "rust", "java", "go"]
+    assert names == [
+        "python",
+        "typescript",
+        "rust",
+        "java",
+        "go",
+        "c",
+        "cpp",
+        "csharp",
+        "ruby",
+        "php",
+        "kotlin",
+        "swift",
+    ]

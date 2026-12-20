@@ -253,7 +253,11 @@ fn strings(args: &serde_json::Map<String, Value>, key: &str) -> Vec<String> {
 
 pub fn neighborhood(repo: &Path, args: &serde_json::Map<String, Value>) -> io::Result<Value> {
     let graph = Graph::open(repo, args)?;
-    let start = graph.resolve(args["node"].as_str().unwrap())?;
+    let node_name = args
+        .get("node")
+        .and_then(Value::as_str)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "node must be a string"))?;
+    let start = graph.resolve(node_name)?;
     let depth = args.get("depth").and_then(Value::as_u64).unwrap_or(1);
     let mut nodes = BTreeMap::from([(start.key.clone(), start.clone())]);
     let mut edges = BTreeMap::new();
@@ -334,8 +338,16 @@ pub fn neighborhood(repo: &Path, args: &serde_json::Map<String, Value>) -> io::R
 
 pub fn path(repo: &Path, args: &serde_json::Map<String, Value>) -> io::Result<Value> {
     let graph = Graph::open(repo, args)?;
-    let start = graph.resolve(args["source"].as_str().unwrap())?;
-    let end = graph.resolve(args["target"].as_str().unwrap())?;
+    let source_name = args
+        .get("source")
+        .and_then(Value::as_str)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "source must be a string"))?;
+    let target_name = args
+        .get("target")
+        .and_then(Value::as_str)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "target must be a string"))?;
+    let start = graph.resolve(source_name)?;
+    let end = graph.resolve(target_name)?;
     let mut queue = VecDeque::from([(start.key.clone(), 0)]);
     let mut visited = BTreeSet::from([start.key.clone()]);
     let mut parents: HashMap<Key, (Key, Edge)> = HashMap::new();
@@ -392,11 +404,7 @@ pub fn path(repo: &Path, args: &serde_json::Map<String, Value>) -> io::Result<Va
             result["edges"] = json!(edges.iter().map(Edge::view).collect::<Vec<_>>());
         }
     } else {
-        result["summary"] = json!(format!(
-            "No path: '{}' ↛ '{}'.",
-            args["source"].as_str().unwrap(),
-            args["target"].as_str().unwrap()
-        ));
+        result["summary"] = json!(format!("No path: '{source_name}' ↛ '{target_name}'."));
     }
     Ok(result)
 }

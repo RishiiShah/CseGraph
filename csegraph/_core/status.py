@@ -23,7 +23,7 @@ class StatusService:
             meta = index.metadata()
             conn = index.conn
 
-            repo_root = meta["root_dir"]
+            repo_root = meta.get("root_dir", "")
             if meta.get("schema_version") != SCHEMA_VERSION:
                 return StatusResult(
                     schema_version=meta.get("schema_version", ""),

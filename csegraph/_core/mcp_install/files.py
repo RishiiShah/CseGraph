@@ -14,21 +14,26 @@ from csegraph._core.mcp_install.targets import PROJECT_JSON_TARGETS
 
 
 def replace_toml_table(existing: str, name: str, replacement: str) -> str:
-    """Replace one top-level TOML table without requiring a TOML writer."""
+    """Replace one top-level TOML table (and its subtables) without requiring a TOML writer."""
 
     lines = existing.splitlines(keepends=True)
     header = f"[{name}]"
+    subtable_prefix = f"[{name}."
     start: int | None = None
     end = len(lines)
+    bracket_depth = 0
     for index, line in enumerate(lines):
-        stripped = line.strip()
+        code = line.split("#", 1)[0].strip()
         if start is None:
-            if stripped.split("#", 1)[0].strip() == header:
+            if code == header:
                 start = index
             continue
-        if stripped.startswith("[") and stripped.endswith("]"):
+        if bracket_depth == 0 and code.startswith("[") and code.endswith("]"):
+            if code.startswith(subtable_prefix):
+                continue
             end = index
             break
+        bracket_depth = max(0, bracket_depth + code.count("[") - code.count("]"))
 
     if start is not None:
         del lines[start:end]

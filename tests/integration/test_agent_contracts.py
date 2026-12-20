@@ -87,6 +87,13 @@ def test_runtime_dependencies_and_mcp_docs_match_contract():
         "tree-sitter-rust",
         "tree-sitter-java",
         "tree-sitter-go",
+        "tree-sitter-c",
+        "tree-sitter-cpp",
+        "tree-sitter-c-sharp",
+        "tree-sitter-ruby",
+        "tree-sitter-php",
+        "tree-sitter-kotlin",
+        "tree-sitter-swift",
     }
 
     documented = (ROOT / "README.md").read_text(encoding="utf-8")

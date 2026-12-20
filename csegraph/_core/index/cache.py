@@ -42,11 +42,18 @@ class ExtractionCache:
         self._batch_max_pending: int | None = None
         self._batch_pending = 0
         Path(self.db_path).parent.mkdir(parents=True, exist_ok=True)
-        self.conn = sqlite3.connect(self.db_path)
+        self.conn = sqlite3.connect(self.db_path, timeout=5.0)
         self.conn.row_factory = sqlite3.Row
+        self.conn.execute("PRAGMA busy_timeout = 5000")
+        self.conn.execute("PRAGMA journal_mode = WAL")
         self._ensure_current_schema()
-        self.conn.execute("DELETE FROM parse_cache WHERE version != ?", (CACHE_VERSION,))
-        self.conn.commit()
+        has_stale = self.conn.execute(
+            "SELECT 1 FROM parse_cache WHERE version != ? LIMIT 1",
+            (CACHE_VERSION,),
+        ).fetchone()
+        if has_stale is not None:
+            self.conn.execute("DELETE FROM parse_cache WHERE version != ?", (CACHE_VERSION,))
+            self.conn.commit()
 
     def close(self) -> None:
         self.conn.close()

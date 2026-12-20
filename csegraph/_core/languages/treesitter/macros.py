@@ -2,10 +2,15 @@ from __future__ import annotations
 
 from typing import Dict, List, Optional
 
-from tree_sitter import Node, Parser
+from tree_sitter import Node
 
 from csegraph._core.languages.treesitter.config import LanguageConfig
-from csegraph._core.languages.treesitter.nodes import ITEM_KEYWORD, node_text, reference_from_node
+from csegraph._core.languages.treesitter.nodes import (
+    ITEM_KEYWORD,
+    node_text,
+    parser_for,
+    reference_from_node,
+)
 from csegraph._core.languages.types import ParsedReference
 
 
@@ -58,7 +63,7 @@ class MacroMixin:
         row, column = tree.start_point
         masked = b"\n" * row + b" " * (column + 1) + inner
         language = next(iter(self._config.lang_map.values()))
-        parsed = Parser(language).parse(masked)
+        parsed = parser_for(language).parse(masked)
         if _contains_error_node(parsed.root_node):
             return None
         return parsed.root_node

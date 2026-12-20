@@ -8,6 +8,7 @@ name resolution and file parsing for the lifetime of one batch.
 
 from __future__ import annotations
 
+import threading
 from typing import Any, Iterable, Sequence
 
 from csegraph._core.index.repository import ProjectIndex
@@ -23,6 +24,7 @@ _IN_CHUNK = 400
 _REFERENCE_CACHE_LIMIT = 512
 # Keyed by (root, path, sha256, language): a content hash makes stale entries unreachable.
 _REFERENCE_CACHE: dict[tuple[str, str, str, str], list[tuple[str, str, str, int, bool]]] = {}
+_REFERENCE_CACHE_LOCK = threading.Lock()
 _RELATION_RANK_SQL = """
     CASE relation
         WHEN 'calls' THEN 0
@@ -305,16 +307,22 @@ class ImpactBatch:
         if self._root_dir is None:
             self._root_dir = str(self._index.metadata().get("root_dir") or "")
         key = (self._root_dir, str(row["path"]), str(row["sha256"]), str(row["language"]))
-        references = _REFERENCE_CACHE.get(key)
+        with _REFERENCE_CACHE_LOCK:
+            references = _REFERENCE_CACHE.get(key)
         if references is None:
             references = _literal_references_in_file(
                 self._root_dir,
                 str(row["path"]),
                 str(row["language"]),
             )
-            if len(_REFERENCE_CACHE) >= _REFERENCE_CACHE_LIMIT:
-                _REFERENCE_CACHE.pop(next(iter(_REFERENCE_CACHE)))
-            _REFERENCE_CACHE[key] = references
+            with _REFERENCE_CACHE_LOCK:
+                existing = _REFERENCE_CACHE.get(key)
+                if existing is not None:
+                    references = existing
+                else:
+                    if len(_REFERENCE_CACHE) >= _REFERENCE_CACHE_LIMIT:
+                        _REFERENCE_CACHE.pop(next(iter(_REFERENCE_CACHE)))
+                    _REFERENCE_CACHE[key] = references
         self._dispatch_cache[file_id] = references
         return references
 

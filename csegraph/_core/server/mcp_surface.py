@@ -2,16 +2,9 @@
 
 from __future__ import annotations
 
-EXPECTED_MCP_TOOL_NAMES = frozenset(
-    {
-        "csegraph_index",
-        "csegraph_refresh",
-        "csegraph_minimal",
-        "csegraph_context",
-        "csegraph_graph",
-        "csegraph_path",
-    }
-)
+from csegraph._core.server.tools import CORE_MCP_TOOL_NAMES
+
+EXPECTED_MCP_TOOL_NAMES = CORE_MCP_TOOL_NAMES
 
 
 def is_blocking_mcp_tool(name: str) -> bool:

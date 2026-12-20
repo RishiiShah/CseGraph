@@ -5,7 +5,6 @@ import subprocess
 from pathlib import Path
 
 import pytest
-import tiktoken
 
 from tools.benchmarks.competitor_lookup import (
     Answer,
@@ -13,12 +12,15 @@ from tools.benchmarks.competitor_lookup import (
     Runner,
     Target,
     classify_ambiguity,
+    count_tokens,
+    get_token_encoder,
     ground_truth,
     main,
     parse_graphify_explain,
     percentile,
     same_answer,
     score,
+    summarize,
 )
 
 
@@ -84,7 +86,7 @@ def test_score_counts_definition_recall_and_precision() -> None:
     result = score(
         target,
         Answer("a.py", 11, {"b.py", "d.py"}, raw="x"),
-        tiktoken.get_encoding("o200k_base"),
+        get_token_encoder("o200k_base"),
     )
     assert result["definition_ok"] is True
     assert result["recall"] == 0.5
@@ -289,7 +291,7 @@ def _decorated_target() -> Target:
 
 
 def test_score_accepts_only_lines_inside_the_decorated_definition() -> None:
-    encoding = tiktoken.get_encoding("o200k_base")
+    encoding = get_token_encoder("o200k_base")
 
     def ok(path: str, line: int | None) -> bool:
         answer = Answer(path, line, {"u.py"}, raw="")
@@ -318,6 +320,17 @@ def test_javascript_ground_truth_skips_every_declaration_file(tmp_path: Path) ->
     truth = ground_truth(repo, per_repo=10, language="js")
     assert truth.files == 1
     assert [target.name for target in truth.targets] == ["realFunctionName"]
+
+
+def test_offline_token_fallback_and_compression_metrics() -> None:
+    assert count_tokens("abcdef", None) == 2
+    target = Target("fn", "fn", "a.py", 10, ("b.py",))
+    row = score(target, Answer("a.py", 10, {"b.py"}, raw="x" * 30), None, baseline_tokens=100)
+    assert row["tokens"] == 10
+    assert row["compression_ratio"] == 10.0
+    summary = summarize([row])
+    assert summary["tokens_per_correct"] == 10.0
+    assert summary["compression_ratio_mean"] == 10.0
 
 
 def test_runner_peak_memory_counts_every_process_in_the_group(tmp_path: Path) -> None:

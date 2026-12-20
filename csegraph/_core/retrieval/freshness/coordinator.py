@@ -61,9 +61,8 @@ def _reused_refresh_result(
     try:
         try:
             index.initialize_schema()
-            index.conn.execute("BEGIN")
             metadata = index.metadata()
-        except Exception:
+        except (sqlite3.Error, IndexRequiredError):
             metadata = {}
         changed_files = _metadata_list(metadata.get("last_refresh_changed_files"))
         deleted_files = _metadata_list(metadata.get("last_refresh_deleted_files"))
@@ -509,13 +508,20 @@ class FreshnessCoordinator:
         timeout = timeout if timeout is not None else self.refresh_timeout
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
-            index = ProjectIndex(self.db_path)
+            try:
+                index = ProjectIndex(self.db_path)
+            except sqlite3.Error:
+                time.sleep(0.05)
+                continue
             try:
                 lease = index.conn.execute(
                     "SELECT expires_at FROM refresh_leases WHERE repo_root = ?",
                     (repo_root,),
                 ).fetchone()
                 revision = index.index_revision()
+            except sqlite3.Error:
+                time.sleep(0.05)
+                continue
             finally:
                 index.close()
             if lease is None or float(lease["expires_at"]) <= time.time():

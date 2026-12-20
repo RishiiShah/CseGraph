@@ -70,6 +70,8 @@ def _java_declared_type(call: Node, name: str, *, fields_only: bool = False) -> 
                         declared = catch.child_by_field_name("name")
                         if declared is not None and node_text(declared) == name:
                             types = [c for c in catch.children if c.type == "catch_type"]
+                            if not types:
+                                return ""
                             first = next((c for c in types[0].children if c.is_named), None)
                             return _java_type_name(first)
             if kind in {"block", "switch_block", "switch_block_statement_group", "for_statement"}:

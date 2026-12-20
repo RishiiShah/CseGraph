@@ -194,12 +194,16 @@ class McpInstallService:
 
         def tasks(data: dict[str, Any]) -> None:
             data.setdefault("version", "2.0.0")
-            task_list = data.setdefault("tasks", [])
+            task_list = data.get("tasks")
+            if not isinstance(task_list, list):
+                task_list = data["tasks"] = []
             labels = {t.get("label") for t in task_list if isinstance(t, dict)}
             task_list.extend(t for t in vscode_tasks(command) if t["label"] not in labels)
 
         def extensions(data: dict[str, Any]) -> None:
-            recs = data.setdefault("recommendations", [])
+            recs = data.get("recommendations")
+            if not isinstance(recs, list):
+                recs = data["recommendations"] = []
             if _EXTENSION_ID not in recs:
                 recs.append(_EXTENSION_ID)
 

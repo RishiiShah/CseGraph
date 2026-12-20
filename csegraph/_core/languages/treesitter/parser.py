@@ -3,12 +3,13 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Dict, FrozenSet, Optional
 
-from tree_sitter import Node, Parser
+from tree_sitter import Node
 
 from csegraph._core.languages.base import BaseParser, sha256_text, to_repo_relative
 from csegraph._core.languages.treesitter.config import LanguageConfig
 from csegraph._core.languages.treesitter.go import GO_MODULE, go_module_for
 from csegraph._core.languages.treesitter.imports import extract_import_records
+from csegraph._core.languages.treesitter.nodes import parser_for
 from csegraph._core.languages.treesitter.symbols import SymbolMixin
 from csegraph._core.languages.types import ParsedFile
 
@@ -50,41 +51,46 @@ class TreeSitterParser(SymbolMixin, BaseParser):
             language=self._config.name,
         )
 
-        if self._config.name == "go":
-            GO_MODULE.set(go_module_for(path, root_dir))
-        suffix = path.suffix
-        lang = self._config.lang_map.get(suffix)
-        if lang is None:
-            lang = next(iter(self._config.lang_map.values()))
-        parser = Parser(lang)
-        tree = parser.parse(source.encode("utf-8"))
-        if tree.root_node.has_error:
-            error_node = _find_first_error(tree.root_node)
-            if error_node and error_node.type == "ERROR" and tree.root_node.child_count <= 1:
-                parsed.parse_status = "error"
-                line = error_node.start_point[0] + 1
-                parsed.parse_error = f"Syntax error at line {line}"
-                return parsed
-
-        lines = source.splitlines()
-        file_is_test = self._file_is_test(rel_path)
-
-        if self._config.extract_imports_fn:
-            parsed.imports = self._config.extract_imports_fn(tree.root_node)
-            parsed.import_records = extract_import_records(
-                tree.root_node,
-                lines,
-                parsed.imports,
-            )
-        self._extract_symbols(
-            tree.root_node,
-            rel_path,
-            lines,
-            parsed.symbols,
-            file_is_test,
+        go_token = (
+            GO_MODULE.set(go_module_for(path, root_dir)) if self._config.name == "go" else None
         )
-        parsed.module_calls = self._extract_module_calls(tree.root_node, lines)
-        return parsed
+        try:
+            suffix = path.suffix
+            lang = self._config.lang_map.get(suffix)
+            if lang is None:
+                lang = next(iter(self._config.lang_map.values()))
+            parser = parser_for(lang)
+            tree = parser.parse(source.encode("utf-8"))
+            if tree.root_node.has_error:
+                error_node = _find_first_error(tree.root_node)
+                if error_node and error_node.type == "ERROR" and tree.root_node.child_count <= 1:
+                    parsed.parse_status = "error"
+                    line = error_node.start_point[0] + 1
+                    parsed.parse_error = f"Syntax error at line {line}"
+                    return parsed
+
+            lines = source.splitlines()
+            file_is_test = self._file_is_test(rel_path)
+
+            if self._config.extract_imports_fn:
+                parsed.imports = self._config.extract_imports_fn(tree.root_node)
+                parsed.import_records = extract_import_records(
+                    tree.root_node,
+                    lines,
+                    parsed.imports,
+                )
+            self._extract_symbols(
+                tree.root_node,
+                rel_path,
+                lines,
+                parsed.symbols,
+                file_is_test,
+            )
+            parsed.module_calls = self._extract_module_calls(tree.root_node, lines)
+            return parsed
+        finally:
+            if go_token is not None:
+                GO_MODULE.reset(go_token)
 
     def module_name_from_relpath(self, rel_path: str) -> Optional[str]:
         if self._config.module_name_fn:

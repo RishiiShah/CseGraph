@@ -328,6 +328,7 @@ class ContextService:
                 response.slices.append(candidate)
                 if _response_within_limits(response, request):
                     selected_rows.append(row)
+                    emitted.add(_slice_key(row))
                     continue
                 response.slices.pop()
                 if str(row["id"]) == target_id and target_slice_required:
@@ -338,6 +339,7 @@ class ContextService:
                     response.slices.append(candidate)
                     if candidate.code and _response_within_limits(response, request):
                         selected_rows.append(row)
+                        emitted.add(_slice_key(row))
                         _note_body_omitted(response, candidate, request, required)
                         continue
                     response.slices.pop()
@@ -375,6 +377,7 @@ class ContextService:
                     response.slices.append(candidate)
                     if _response_within_limits(response, request):
                         selected_rows.append(row)
+                        emitted.add(_slice_key(row))
                         _note_body_omitted(response, shown, request, required)
                         continue
                     response.slices.pop()
@@ -382,7 +385,7 @@ class ContextService:
                 _note_omission(response, "token_budget", 1)
 
             if (
-                response.status == ContextStatus.READY
+                response.status in (ContextStatus.READY, ContextStatus.PARTIAL)
                 and target_slice_required
                 and not any(item.id == target_id for item in response.slices)
             ):

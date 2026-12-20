@@ -1,8 +1,8 @@
 """Token-efficient prose for agent-facing output.
 
-ATSE-1000 (``terse_prose``) compresses human-readable prose without touching
-code, paths, symbols, or identifiers. ATE-1000 (``compact_internal``) is the
-more aggressive profile used for stored/internal text that users never see.
+``terse_prose`` compresses human-readable prose without touching code, paths,
+symbols, or identifiers. ``compact_internal`` is the more aggressive profile
+used for stored or internal text that users never see.
 """
 
 from __future__ import annotations
@@ -109,19 +109,19 @@ _PUNCTUATION_GAP_PATTERN = re.compile(r"\s+([,.;:!?])")
 
 
 def terse_prose(text: Any) -> str:
-    """ATSE-1000: telegraphic prose; code and identifiers stay byte-identical."""
+    """Telegraphic prose; code and identifiers stay byte-identical."""
 
     return _compress(str(text or ""), stopwords=_TERSE_WORDS, aggressive=False)
 
 
 def compact_internal(text: Any) -> str:
-    """ATE-1000: hidden storage compaction for summaries and internal text."""
+    """Hidden storage compaction for summaries and internal text."""
 
     return _compress(str(text or ""), stopwords=_INTERNAL_WORDS, aggressive=True)
 
 
 def compact_json(value: Any) -> str:
-    """ATE-1000: canonical, separator-minimal JSON for internal storage."""
+    """Canonical, separator-minimal JSON for internal storage."""
 
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
 

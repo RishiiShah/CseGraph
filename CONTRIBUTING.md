@@ -1,7 +1,6 @@
 # Contributing to CseGraph
 
-Thank you for your interest in contributing! This guide will help you set up the
-project, run checks, and prepare a pull request.
+Follow this guide to set up the project, run checks, and prepare a pull request.
 
 ## Development Setup
 
@@ -60,7 +59,7 @@ python -m mypy
 python -m compileall -q csegraph tools csegraph-vscode
 ```
 
-To run every configured pre-commit check:
+Run every configured pre-commit check:
 
 ```bash
 python -m pre_commit install
@@ -100,27 +99,26 @@ Do not expose a new public API without tests and documentation.
 8. Update documentation when behavior or public interfaces change.
 9. Submit a pull request with a clear description and verification notes.
 
-For large design changes or new public surfaces, open an issue before investing
-in a full implementation.
+Open an issue before investing in a full implementation of a large design change or new public surface.
 
 ## Do not use CseGraph on CseGraph
 
-Do not index this repository with CseGraph, and do not rely on CseGraph output
-when changing CseGraph. A bug in the indexer or retrieval can return wrong or empty
-context about the code that has the bug, and then the tool you debug with is the tool
-that is broken.
+Do not index this repository with CseGraph.
+Do not rely on CseGraph output when changing CseGraph.
+A bug in the indexer or retrieval can return wrong or empty context about the buggy code.
+The tool you debug with can then be the broken tool.
 
 Rules:
 
 - Explore and edit this repository with `rg`, `git`, and direct file reads.
-- Benchmarks run only on pinned repositories under `sandbox/` and on
+- Run benchmarks only on pinned repositories under `sandbox/` and on
   `benchmarks/fixtures/`. The corpus loader and `prepare_benchmark_repository`
   reject any other path, including symlinks that resolve outside those folders.
 - Do not add probes, replay evaluations, or corpora that index this repository's own
   history or source. Measure on `sandbox/` repositories instead.
 - Tests index temporary directories under `tmp_path`, never the repository root.
-- If you want CseGraph context while developing, install a tagged release in a
-  separate virtual environment and point it at a different project.
+- To use CseGraph context while developing, install a tagged release in a separate
+  virtual environment. Point it at a different project.
 - Keep `.csegraph/` ignored. It is a disposable local index, not evidence.
 
 Correctness comes from the tests, `ruff`, `mypy`, and the sandbox benchmarks.
@@ -154,7 +152,9 @@ tools/                        # Maintainer utilities and focused benchmark packa
 
 Built-in language support uses Tree-sitter grammar packages and private
 `LanguageSpec` entries. CseGraph 2.x ships Python, JavaScript, TypeScript, Rust, Java,
-and Go support; each added language comes with measured evidence (see step 7).
+and Go with compiler-resolved benchmarks, plus name-based support for C, C++, C#,
+Ruby, PHP, Kotlin, and Swift. Each language with a compiler-resolved benchmark comes
+with measured evidence (see step 7).
 
 1. Add the grammar package as a runtime dependency in `pyproject.toml`.
 2. Add a `LanguageSpec` and factory in
@@ -165,14 +165,15 @@ and Go support; each added language comes with measured evidence (see step 7).
 5. Add integration tests when the language changes indexing, discovery,
    imports, dependency resolution, or context retrieval.
 6. Update the language list in `README.md`.
-7. Measure it before merging, with ground truth from a parser that is not tree-sitter:
-   pin a corpus in `tools/bootstrap_language_corpora.py`, add a name-based truth to
-   `tools/benchmarks/competitor_lookup.py`, and a type-resolved truth to
-   `tools/benchmarks/semantic_lookup.py`. Record both in `docs/benchmarks.md`, including
-   what the truth cannot see. Rust, Java, and Go are the worked examples.
+7. Measure the language before merging with non-tree-sitter ground truth.
+   Pin a corpus in `tools/bootstrap_language_corpora.py`.
+   Add name-based truth to `tools/benchmarks/competitor_lookup.py`.
+   Add type-resolved truth to `tools/benchmarks/semantic_lookup.py`.
+   Record both in `docs/benchmarks.md`, including what the truth cannot see.
+   Rust, Java, and Go are the worked examples.
 
 Do not add a public parser plugin API unless the public contract, tests, and
-documentation are updated in the same change.
+documentation change together.
 
 ## VS Code Extension
 
@@ -190,8 +191,8 @@ npm run package
 code --install-extension csegraph-vscode-*.vsix --force
 ```
 
-The extension is a thin UI around the CseGraph CLI. Graph logic should remain
-in the Python package.
+The extension is a thin UI around the CseGraph CLI.
+Keep graph logic in the Python package.
 
 ## Documentation
 
@@ -200,7 +201,6 @@ Keep documentation focused and in its intended location:
 - `README.md`: overview, setup, commands, and links to detailed documentation
 - `docs/architecture.md`: indexing, refresh, response contracts, limits, and open work
 - `docs/benchmarks.md`: measured evidence and reproduction commands
-- `docs/standards/`: user-facing and internal text standards
 - `CONTRIBUTING.md`: contributor workflow, including the no-self-indexing rule
 - `AGENTS.md`: short rules for coding agents
 - `RELEASE.md`: release process
@@ -222,13 +222,13 @@ and include:
 - Command output or traceback
 - A small reproduction repository or code sample when possible
 
-Report exploitable vulnerabilities privately through GitHub Security Advisories,
-not through a public issue.
+Report exploitable vulnerabilities privately through GitHub Security Advisories.
+Do not use a public issue.
 
 ## Generated Files
 
-Do not commit local indexes, build outputs, editor configuration generated by
-the installer, or dependency directories. This includes:
+Do not commit local indexes, build outputs, installer-generated editor configuration,
+or dependency directories. This includes:
 
 - `.csegraph/`
 - `.scratch/`
@@ -239,12 +239,11 @@ the installer, or dependency directories. This includes:
 - `csegraph-vscode/node_modules/`
 - `csegraph-vscode/out/`
 
-Benchmark reports and cloned sandbox repositories are also disposable local
-outputs. Keep benchmark source definitions under `tools/benchmarks/`; write
-reports under `benchmark_results/` only when running a benchmark locally or in
-CI.
+Benchmark reports and cloned sandbox repositories are also disposable local outputs.
+Keep benchmark source definitions under `tools/benchmarks/`.
+Write reports under `benchmark_results/` only for local or CI benchmark runs.
 
 ## License
 
-By contributing, you agree that your contributions will be licensed under the
+By contributing, you agree that your contributions use the
 [Apache License 2.0](LICENSE).

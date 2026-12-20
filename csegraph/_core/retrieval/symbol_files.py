@@ -33,7 +33,11 @@ def selected_symbol_files(
         distances[other] = min(distances.get(other, 3), int(edge["distance"]))
         relations.setdefault(other, set()).add(edge["relation"])
     groups: dict[str, dict[str, Any]] = {}
-    target_span = (int(seed["start_line"]), int(seed["end_line"]))
+    target_span = (
+        (int(seed["start_line"]), int(seed["end_line"]))
+        if seed.get("start_line") is not None and seed.get("end_line") is not None
+        else None
+    )
     for item in selected.slices:
         file = groups.setdefault(
             item.path,
@@ -56,7 +60,7 @@ def selected_symbol_files(
         # Target source lives once in target.code, not again in files[].code.
         if item.code and item.id != seed["id"] and item.lines:
             lines = list(range(item.lines[0], item.lines[1] + 1))
-            if item.path == seed["path"]:
+            if item.path == seed["path"] and target_span is not None:
                 lines = [line for line in lines if not target_span[0] <= line <= target_span[1]]
             file.setdefault("_source_lines", set()).update(lines)
     for file in groups.values():
@@ -68,14 +72,17 @@ def selected_symbol_files(
             else:
                 ranges.append([line, line])
         if ranges:
-            fragments = [
-                read_source_lines(repo_root, file["path"], start, end) for start, end in ranges
-            ]
-            if all(fragment is not None for fragment in fragments):
+            try:
+                fragments = [
+                    read_source_lines(repo_root, file["path"], start, end) for start, end in ranges
+                ]
+            except OverflowError:
+                fragments = []
+            if fragments and all(fragment is not None for fragment in fragments):
                 file.update(
                     form="code",
                     ranges=ranges,
-                    code="\n".join(fragment or "" for fragment in fragments),
+                    code="\n".join((fragment or "").rstrip("\r\n") for fragment in fragments),
                 )
             else:
                 selected.missing.append({"kind": "source_unavailable", "path": file["path"]})
