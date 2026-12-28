@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Dict, Iterable, List, Optional, Sequence, Set, Tuple
+from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
 from csegraph._core.discovery import iter_discoverable_rel_paths
 from csegraph._core.ignore import load_ignore_filter
@@ -18,7 +18,6 @@ class LanguageRegistry:
         self._parsers: List[Parser] = []
         self._tokenizers: Dict[str, Tokenizer] = {}
         self._ext_to_parser: Dict[str, Parser] = {}
-        self._explicit_only_extensions: Set[str] = set()
 
     def register(self, parser: Parser, tokenizer: Tokenizer) -> None:
         self._parsers.append(parser)
@@ -47,10 +46,6 @@ class LanguageRegistry:
             ext = os.path.splitext(rel_path)[1]
             parser = self._ext_to_parser.get(ext)
             if parser is None:
-                continue
-            if ext in self._explicit_only_extensions and not ignore.is_explicitly_included(
-                rel_path
-            ):
                 continue
             if parser.excludes_rel_path(rel_path):
                 continue

@@ -79,14 +79,14 @@ def _go_receiver(node: Node) -> tuple[str, str]:
                 name = declaration.child_by_field_name("name")
                 return (
                     node_text(name) if name is not None else "",
-                    _go_type_name(declaration.child_by_field_name("type"), {}),
+                    _go_type_name(declaration.child_by_field_name("type")),
                 )
             return "", ""
         scope = scope.parent
     return "", ""
 
 
-def _go_type_name(node: Optional[Node], imports: Dict[str, str]) -> str:
+def _go_type_name(node: Optional[Node]) -> str:
     """The named type in a written Go type: ``T`` for ``*T`` and ``T[int]``. A type from another
     package is ``pkg.T``; slices, maps, channels and function types carry no methods."""
     for _ in range(6):
@@ -134,9 +134,9 @@ def _go_value_type(value: Optional[Node], imports: Dict[str, str]) -> str:
     if value is None:
         return ""
     if value.type == "composite_literal":
-        return _go_type_name(value.child_by_field_name("type"), imports)
+        return _go_type_name(value.child_by_field_name("type"))
     if value.type == "type_assertion_expression":
-        return _go_type_name(value.child_by_field_name("type"), imports)
+        return _go_type_name(value.child_by_field_name("type"))
     if value.type == "call_expression":
         function = value.child_by_field_name("function")
         if function is not None and function.type == "identifier":
@@ -145,7 +145,7 @@ def _go_value_type(value: Optional[Node], imports: Dict[str, str]) -> str:
                 args = value.child_by_field_name("arguments")
                 if args is not None:
                     first = next((c for c in args.children if c.is_named), None)
-                    new_type = _go_type_name(first, imports)
+                    new_type = _go_type_name(first)
                     if new_type:
                         return new_type
             return f"call:.|{fn_name}"
@@ -167,7 +167,7 @@ def _go_spec_type(spec: Node, name: str, imports: Dict[str, str]) -> Optional[st
     names = [node_text(c) for c in spec.children if c.type == "identifier"]
     if name not in names:
         return None
-    written = _go_type_name(spec.child_by_field_name("type"), imports)
+    written = _go_type_name(spec.child_by_field_name("type"))
     if written:
         return written
     values = spec.child_by_field_name("value")
@@ -208,7 +208,7 @@ def _go_declared_type(call: Node, name: str, imports: Dict[str, str]) -> str:
                     continue
                 names = [node_text(c) for c in declaration.children if c.type == "identifier"]
                 if name in names:
-                    return _go_type_name(declaration.child_by_field_name("type"), imports)
+                    return _go_type_name(declaration.child_by_field_name("type"))
         if scope.type in {"statement_list", "block"}:
             for statement in reversed(scope.children):
                 if statement.start_byte >= call.start_byte:
@@ -265,7 +265,7 @@ def _go_field_type(node: Node, owner: str, field: str, imports: Dict[str, str]) 
                         node_text(c) for c in declaration.children if c.type == "field_identifier"
                     ]
                     if field in names:
-                        return _go_type_name(declaration.child_by_field_name("type"), imports)
+                        return _go_type_name(declaration.child_by_field_name("type"))
     return ""
 
 
@@ -314,7 +314,7 @@ def go_call_form(node: Node, function: Node) -> Dict[str, str]:
             unwrapped = value.child_by_field_name("operand")
             value = unwrapped or next((c for c in value.children if c.is_named), None)
         if value is not None and value.type == "composite_literal":
-            declared = _go_type_name(value.child_by_field_name("type"), imports)
+            declared = _go_type_name(value.child_by_field_name("type"))
             if declared:
                 return {"form": "member", "receiver_type": declared}
     return {"form": "member"}

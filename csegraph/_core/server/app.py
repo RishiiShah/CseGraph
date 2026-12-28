@@ -11,7 +11,6 @@ from mcp.server.stdio import stdio_server
 from mcp.types import CallToolResult, TextContent, Tool
 
 from csegraph._core.core.serializer import to_dict
-from csegraph._core.server.mcp_surface import is_blocking_mcp_tool
 from csegraph._core.server.tools import CORE_MCP_TOOL_NAMES, CORE_TOOL_NAMES, TOOLS
 
 logger = logging.getLogger("csegraph.mcp")
@@ -77,9 +76,7 @@ def _handle_tool(
     arguments: dict[str, Any],
     *,
     bound_repo: str | None = None,
-    host_platform: str | None = None,
 ) -> Any:
-    del host_platform
     if name not in CORE_MCP_TOOL_NAMES:
         raise ValueError(f"Unknown tool: {name}")
     if bound_repo:
@@ -182,7 +179,6 @@ def create_server(
     *,
     allowed_tools: list[str] | None = None,
     bound_repo: str | None = None,
-    host_platform: str | None = None,
 ) -> Server:
     allowed_tools = CORE_TOOL_NAMES if allowed_tools is None else allowed_tools
     unknown = set(allowed_tools) - CORE_MCP_TOOL_NAMES
@@ -204,21 +200,12 @@ def create_server(
         try:
             if name not in allowed:
                 raise ValueError(f"Tool '{name}' is not enabled for this server")
-            if is_blocking_mcp_tool(name):
-                result = await asyncio.to_thread(
-                    _handle_tool,
-                    name,
-                    arguments,
-                    bound_repo=bound_repo,
-                    host_platform=host_platform,
-                )
-            else:
-                result = _handle_tool(
-                    name,
-                    arguments,
-                    bound_repo=bound_repo,
-                    host_platform=host_platform,
-                )
+            result = await asyncio.to_thread(
+                _handle_tool,
+                name,
+                arguments,
+                bound_repo=bound_repo,
+            )
             return [TextContent(type="text", text=json.dumps(result, indent=2))]
         except Exception as exc:
             logger.exception("Tool %s failed", name)
@@ -242,12 +229,10 @@ async def run_stdio(
     *,
     allowed_tools: list[str] | None = None,
     bound_repo: str | None = None,
-    host_platform: str | None = None,
 ) -> None:
     server = create_server(
         allowed_tools=allowed_tools,
         bound_repo=bound_repo,
-        host_platform=host_platform,
     )
     async with stdio_server() as (read_stream, write_stream):
         await server.run(read_stream, write_stream, server.create_initialization_options())

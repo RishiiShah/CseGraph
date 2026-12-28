@@ -422,6 +422,8 @@ def _git_tracked_paths(
         stdin=subprocess.DEVNULL,
     )
     result.check_returncode()
+    from csegraph._core.vcs import _to_scan_relative
+
     try:
         scan_prefix = scan_root.relative_to(git_root).as_posix()
     except ValueError:
@@ -435,17 +437,6 @@ def _git_tracked_paths(
         if scan_rel:
             tracked.add(scan_rel)
     return tracked
-
-
-def _to_scan_relative(git_rel: str, scan_prefix: str) -> Optional[str]:
-    if not scan_prefix or scan_prefix == ".":
-        return git_rel
-    if git_rel == scan_prefix:
-        return ""
-    prefix = f"{scan_prefix}/"
-    if git_rel.startswith(prefix):
-        return git_rel[len(prefix) :]
-    return None
 
 
 def _tracked_parent_dirs(tracked_paths: Set[str]) -> Set[str]:
