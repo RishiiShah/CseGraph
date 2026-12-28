@@ -273,7 +273,6 @@ def _dispatch(args: argparse.Namespace) -> Any:
             run_stdio(
                 allowed_tools=allowed,
                 bound_repo=repo if args.repo_opt else None,
-                host_platform=args.platform,
             )
         )
         return None

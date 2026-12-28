@@ -15,6 +15,24 @@ from csegraph._core.languages.types import ParsedReference
 _RUST_PRELUDE_FUNCTIONS = frozenset({"drop"})
 
 
+def _finalize_resolution(
+    found: set[str],
+    typed: bool,
+    current_file_id: str,
+    node_to_file_node: Mapping[str, str],
+    lang: str,
+) -> _TargetResolution:
+    if len(found) == 1:
+        target = next(iter(found))
+        same_file = node_to_file_node.get(target) == current_file_id
+        status = "resolved" if (typed or same_file) else "inferred"
+        strategy = f"{lang}_type_method" if typed else ("same_file" if same_file else "unique_name")
+        return _TargetResolution(target, status, strategy, (target,))
+    if len(found) > 1:
+        return _TargetResolution(None, "ambiguous", f"{lang}_call_form", tuple(sorted(found)))
+    return _TargetResolution(None, "unresolved", f"{lang}_call_form", ())
+
+
 def _go_dir(file_id: str) -> str:
     """The package directory of a Go file, relative to the repository root."""
     return file_id.removeprefix("file::").rpartition("/")[0]
@@ -27,7 +45,6 @@ def _go_result_type_of(signature: str) -> str:
     if not text.startswith("func"):
         return ""
     position = len("func")
-    groups = 0
     depth = 0
     # Skip the receiver (methods), the type parameters, and the parameter list.
     index = position
@@ -38,7 +55,6 @@ def _go_result_type_of(signature: str) -> str:
         elif char in ")]":
             depth -= 1
             if depth == 0 and char == ")":
-                groups += 1
                 rest = text[index + 1 :].strip()
                 name_follows = bool(re.match(r"[A-Za-z_]\w*\s*[\[(]", rest))
                 if not name_follows:
@@ -180,15 +196,7 @@ def _resolve_go_call(
             if len(chosen) == 1:
                 typed = True
                 found.update(chosen)
-    if len(found) == 1:
-        target = next(iter(found))
-        same_file = node_to_file_node.get(target) == current_file_id
-        status = "resolved" if (typed or same_file) else "inferred"
-        strategy = "go_type_method" if typed else ("same_file" if same_file else "unique_name")
-        return _TargetResolution(target, status, strategy, (target,))
-    if len(found) > 1:
-        return _TargetResolution(None, "ambiguous", "go_call_form", tuple(sorted(found)))
-    return _TargetResolution(None, "unresolved", "go_call_form", ())
+    return _finalize_resolution(found, typed, current_file_id, node_to_file_node, "go")
 
 
 def _resolve_java_call(
@@ -255,15 +263,7 @@ def _resolve_java_call(
             chosen = local or ([] if in_jdk else methods)
             if len(chosen) == 1:
                 found.update(chosen)
-    if len(found) == 1:
-        target = next(iter(found))
-        same_file = node_to_file_node.get(target) == current_file_id
-        status = "resolved" if (typed or same_file) else "inferred"
-        strategy = "java_type_method" if typed else ("same_file" if same_file else "unique_name")
-        return _TargetResolution(target, status, strategy, (target,))
-    if len(found) > 1:
-        return _TargetResolution(None, "ambiguous", "java_call_form", tuple(sorted(found)))
-    return _TargetResolution(None, "unresolved", "java_call_form", ())
+    return _finalize_resolution(found, typed, current_file_id, node_to_file_node, "java")
 
 
 def _rust_modules_of(file_id: str) -> frozenset[str]:
@@ -353,12 +353,4 @@ def _resolve_rust_call(
             chosen = local or functions
             if len(chosen) == 1:
                 found.update(chosen)
-    if len(found) == 1:
-        target = next(iter(found))
-        same_file = node_to_file_node.get(target) == current_file_id
-        status = "resolved" if (typed or same_file) else "inferred"
-        strategy = "rust_type_method" if typed else ("same_file" if same_file else "unique_name")
-        return _TargetResolution(target, status, strategy, (target,))
-    if len(found) > 1:
-        return _TargetResolution(None, "ambiguous", "rust_call_form", tuple(sorted(found)))
-    return _TargetResolution(None, "unresolved", "rust_call_form", ())
+    return _finalize_resolution(found, typed, current_file_id, node_to_file_node, "rust")

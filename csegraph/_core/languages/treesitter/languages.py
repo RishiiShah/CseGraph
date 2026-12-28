@@ -266,7 +266,6 @@ def make_typescript_config() -> LanguageConfig:
         test_dir_prefixes=("tests/", "test/", "__tests__/"),
         test_file_suffixes=(".test", ".spec"),
         test_name_prefixes=("test", "it", "describe"),
-        index_filenames=("index.ts", "index.tsx", "index.js", "index.jsx"),
         extract_imports_fn=_typescript_extract_imports,
         module_name_fn=_typescript_module_name,
         resolve_import_fn=_typescript_resolve_import,

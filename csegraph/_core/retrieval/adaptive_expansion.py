@@ -127,21 +127,15 @@ def _expand_impact(
         if intent == "debug" and role == "test":
             bonus += 4.0
         bonus -= max(0, distance - 1) * 2.5
-        merged = dict(existing.get(node_id, {}))
-        merged.update(candidate_row)
-        candidate_row["_score"] = base_score - 10.0 + bonus - emitted_position * 0.01
-        candidate_row["_rank_position"] = len(ranked) + emitted_position
-        candidate_row["_distance"] = distance
-        reasons = [
-            f"{'one-hop' if distance == 1 else 'cascade'} {role}",
-        ]
+        reasons = [f"{'one-hop' if distance == 1 else 'cascade'} {role}"]
         if node_id in inferred_node_ids:
             reasons.append("single-candidate indirect reference")
-        candidate_row["_rank_reasons"] = reasons
-        merged["_score"] = candidate_row["_score"]
-        merged["_rank_position"] = candidate_row["_rank_position"]
-        merged["_distance"] = candidate_row["_distance"]
-        merged["_rank_reasons"] = candidate_row["_rank_reasons"]
+        merged = dict(existing.get(node_id, {}))
+        merged.update(candidate_row)
+        merged["_score"] = base_score - 10.0 + bonus - emitted_position * 0.01
+        merged["_rank_position"] = len(ranked) + emitted_position
+        merged["_distance"] = distance
+        merged["_rank_reasons"] = reasons
         merged["_scope_rank"] = 0
         merged["_graph_rank"] = 0
         merged["_penalty_rank"] = 0

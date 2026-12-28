@@ -71,8 +71,6 @@ class LanguageConfig:
     test_file_suffixes: Tuple[str, ...] = ()
     test_name_prefixes: Tuple[str, ...] = ("test",)
 
-    index_filenames: Tuple[str, ...] = ()
-
     extract_imports_fn: Optional[Callable] = None
     extract_doc_fn: Optional[Callable] = None
     module_name_fn: Optional[Callable] = None

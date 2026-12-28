@@ -27,7 +27,6 @@ from csegraph._core.retrieval.adaptive_expansion import _constructor_context, _e
 from csegraph._core.retrieval.adaptive_ranking import (
     _candidate_evidence,
     _evidence_int,
-    _prioritize_rows,
     _requested_context_roles,
     _select_context_rows,
     _slice_key,
@@ -215,7 +214,6 @@ class ContextService:
 
             target_row = rows[target_id]
             target = _context_target(target_row, confidence)
-            ordered = _prioritize_rows(ordered, target_id, roles, intent)
             if plan.get("plan_mode") == "lexical":
                 ordered = [target_row]
             else:
