@@ -156,6 +156,22 @@ def _select_context_rows(
     prioritized = _prioritize_rows(rows, target_id, roles, intent)
     selected: list[dict[str, Any]] = []
     selected_ids: set[str] = set()
+
+    def candidates_for(role: str) -> list[dict[str, Any]]:
+        return [
+            row
+            for row in prioritized
+            if roles.get(str(row.get("id")), "context") == role
+            and str(row.get("id")) not in selected_ids
+        ]
+
+    def take(candidates: Sequence[dict[str, Any]], count: int, cap: int) -> None:
+        for candidate in candidates[:count]:
+            selected.append(candidate)
+            selected_ids.add(str(candidate.get("id")))
+            if len(selected) >= cap:
+                break
+
     for row in prioritized:
         if str(row.get("id")) == target_id:
             selected.append(row)
@@ -193,12 +209,7 @@ def _select_context_rows(
     selection_limit = max(1, limit - reserve_test_count)
     matched_requested_role = False
     for role in requested_roles:
-        candidates = [
-            row
-            for row in prioritized
-            if roles.get(str(row.get("id")), "context") == role
-            and str(row.get("id")) not in selected_ids
-        ]
+        candidates = candidates_for(role)
         if not candidates:
             continue
         matched_requested_role = True
@@ -210,11 +221,7 @@ def _select_context_rows(
         )
         default_take = 1 if explicit_roles else (2 if intent in {"edit", "debug", "review"} else 1)
         take_count = len(candidates) if role_is_plural else min(default_take, len(candidates))
-        for candidate in candidates[:take_count]:
-            selected.append(candidate)
-            selected_ids.add(str(candidate.get("id")))
-            if len(selected) >= selection_limit:
-                break
+        take(candidates, take_count, selection_limit)
         if len(selected) >= selection_limit:
             break
 
@@ -238,20 +245,11 @@ def _select_context_rows(
             else ("dependency", "caller", "test")
         )
         for role in fallback_roles:
-            candidates = [
-                row
-                for row in prioritized
-                if roles.get(str(row.get("id")), "context") == role
-                and str(row.get("id")) not in selected_ids
-            ]
+            candidates = candidates_for(role)
             if not candidates:
                 continue
             take_count = len(candidates) if intent == "debug" else min(2, len(candidates))
-            for candidate in candidates[:take_count]:
-                selected.append(candidate)
-                selected_ids.add(str(candidate.get("id")))
-                if len(selected) >= limit:
-                    break
+            take(candidates, take_count, limit)
             if len(selected) >= limit:
                 break
 
