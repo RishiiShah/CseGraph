@@ -10,6 +10,10 @@ All notable changes to CseGraph are recorded here.
   Caller lookup is name-based; these languages have no compiler-resolved
   benchmark yet, unlike Rust, Java, and Go.
 
+### Removed
+- The experimental, unpublished Rust runtime (`rust/`), its npm packaging (`npm/`),
+  and its CI jobs and lookup benchmarks. Indexing of Rust source files is unchanged.
+
 ## 2.3.1
 
 ### Upgrading from 2.3.0

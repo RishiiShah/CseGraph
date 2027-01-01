@@ -14,22 +14,6 @@ CseGraph 2.x uses a versioned index schema:
 
 ## Install
 
-An experimental Python-free Rust runtime is available as a local npm package.
-Build and package it on the target machine:
-
-```bash
-cargo build --release --manifest-path rust/Cargo.toml
-mkdir -p /tmp/csegraph-package
-node npm/pack.mjs rust/target/release/csegraph-native /tmp/csegraph-package
-npm install /tmp/csegraph-package/*.tgz
-```
-
-The package includes a Node launcher and a platform-specific native executable.
-Neither requires Python or Rust.
-Its graph coverage and CLI/MCP response contracts remain incomplete.
-See [native port](rust/README.md).
-
-The existing Python release remains available.
 CseGraph requires Python 3.10 or newer.
 
 ```bash

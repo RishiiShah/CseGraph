@@ -168,7 +168,6 @@ def evaluate_repo(
     *,
     src_prefix: str = "",
     limit: int = 8,
-    native_file_contract: bool = False,
     token_budget: int = 2000,
 ) -> dict[str, Any]:
     """Run co-change replay on a disposable copy of repo_source and return summary metrics."""
@@ -210,8 +209,6 @@ def evaluate_repo(
                 "--format",
                 "json",
             ]
-            if native_file_contract:
-                argv_c += ["--contract", "file"]
             _, out_c, _, ms_c = _run_cmd(argv_c, repo)
             dc = _parse_json(out_c) or {}
             ctx_set = set(extract_paths(dc)) - {commit["primary"]}
@@ -266,7 +263,6 @@ def main(argv: list[str] | None = None) -> int:
         description="Run git co-change replay on sandbox repositories."
     )
     parser.add_argument("--binary", default=str(Path(sys.executable).with_name("csegraph")))
-    parser.add_argument("--native", action="store_true", help="Pass --contract file to context.")
     parser.add_argument("--limit", type=int, default=8)
     parser.add_argument("--output", type=Path, default=None)
     args = parser.parse_args(argv)
@@ -287,7 +283,6 @@ def main(argv: list[str] | None = None) -> int:
                     args.binary,
                     src_prefix=prefix,
                     limit=args.limit,
-                    native_file_contract=args.native,
                 )
             )
     payload = {"binary": args.binary, "reports": reports}

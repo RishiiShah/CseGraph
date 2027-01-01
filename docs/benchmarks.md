@@ -1,20 +1,7 @@
 # Benchmarks
 
 Maintainer runners measure legacy v5 symbol retrieval through `ContextService`.
-These results do not measure native retrieval or model coding success.
-
-Native lookup used `tools/benchmarks/lookup_sandbox_v1.py` on 2026-11-21.
-It covers 96 definition tasks on pinned sandbox repositories.
-It compares the Python index and the native index.
-
-| System | Correct | Silent wrong | Refused (duplicate names) | Response tokens per correct | p50 query |
-|---|---:|---:|---:|---:|---:|
-| Python `graph` | 77 | 0 | 18 | 529 | 0.06 s |
-| Native `context --contract symbol` | 75 | 0 | 21 | 309 | 0.13 s |
-| Native `context --contract file` | 75 | 0 | 21 | 1233 | 0.16 s |
-
-Python answers three of the native refusals only because its symbol table omits methods.
-Native refuses, by design, any name with more than one definition.
+These results do not measure model coding success.
 
 ## Comparison with other code-graph tools (2.2.0)
 

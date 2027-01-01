@@ -1,3 +1,0 @@
-# Packaged npm scripts must be byte-identical on every platform, including Windows runners.
-npm/*.cjs text eol=lf
-npm/*.mjs text eol=lf
