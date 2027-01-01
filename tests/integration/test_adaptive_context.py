@@ -265,6 +265,19 @@ def test_ambiguous_response_has_standard_continuation_shape(tmp_path: Path):
     assert "args" not in payload["next"]
 
 
+def test_unknown_target_never_resolves_to_a_task_match(tmp_path: Path):
+    repo, db = _repo(tmp_path)
+
+    payload = to_dict(
+        ContextService(db).retrieve(
+            ContextRequest(repo=str(repo), task="Explain greet", target="nosuchthing")
+        )
+    )
+
+    assert payload["status"] == "ambiguous"
+    assert payload["slices"] == []
+
+
 def test_tiny_repo_exact_target_skips_full_candidate_discovery(
     tmp_path: Path,
     monkeypatch,

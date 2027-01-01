@@ -27,6 +27,7 @@ from csegraph._core.retrieval.adaptive_expansion import _constructor_context, _e
 from csegraph._core.retrieval.adaptive_ranking import (
     _candidate_evidence,
     _evidence_int,
+    _is_resolved,
     _requested_context_roles,
     _select_context_rows,
     _slice_key,
@@ -52,8 +53,6 @@ from csegraph._core.text.query_tokenizer import query_tokenizer
 
 from .adaptive_constants import (
     ADAPTIVE_SCHEMA_VERSION,
-    TARGET_CONFIDENCE_THRESHOLD,
-    TARGET_MARGIN_THRESHOLD,
     TINY_REPO_FILE_LIMIT,
     TINY_REPO_SYMBOL_LIMIT,
 )
@@ -116,15 +115,8 @@ class ContextService:
             if requested_roles:
                 caps = replace(caps, slice_limit=HARD_MAX_SLICES)
             confidence, margin = _target_confidence(ranked, exact=exact)
-            resolved = bool(
-                ranked
-                and (
-                    exact
-                    or (
-                        confidence >= TARGET_CONFIDENCE_THRESHOLD
-                        and margin >= TARGET_MARGIN_THRESHOLD
-                    )
-                )
+            resolved = _is_resolved(
+                ranked, request.target, exact=exact, confidence=confidence, margin=margin
             )
             target_id = str(ranked[0]["id"]) if resolved else ""
             depth = (

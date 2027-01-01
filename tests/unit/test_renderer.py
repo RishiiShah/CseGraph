@@ -69,7 +69,15 @@ def test_render_file_context_markdown_ambiguous_shows_candidates_and_retry():
             "tokens": 90,
             "token_budget": 2000,
             "target": None,
-            "candidates": [{"id": "symbol::a.py::function::run", "path": "a.py"}],
+            "candidates": [
+                {"id": "symbol::a.py::function::run", "path": "a.py"},
+                {
+                    "id": "symbol::b.py::function::run",
+                    "path": "b.py",
+                    "lines": [3, 4],
+                    "code": "def run():\n    return 2\n",
+                },
+            ],
             "files": [],
             "next": {
                 "tool": "csegraph_context",
@@ -80,5 +88,6 @@ def test_render_file_context_markdown_ambiguous_shows_candidates_and_retry():
     )
     assert "Target:" not in output
     assert "- Candidate `symbol::a.py::function::run` in `a.py`" in output
+    assert "in `b.py:3-4`\n\n```\ndef run():\n    return 2\n```" in output
     assert "## Next" in output
     assert '- Arguments: `{"contract": "file"}`' in output

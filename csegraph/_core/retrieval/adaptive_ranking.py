@@ -5,6 +5,7 @@ from typing import Any, Sequence
 from csegraph._core.text.query_tokenizer import query_tokenizer
 
 from .adaptive_caps import HARD_MAX_CANDIDATES
+from .adaptive_constants import TARGET_CONFIDENCE_THRESHOLD, TARGET_MARGIN_THRESHOLD
 
 _ROLE_TERMS = {
     "test": {"test", "tests", "testing", "coverage"},
@@ -106,6 +107,30 @@ def _target_confidence(
     confidence = top / max(top + second, 1.0)
     margin = (top - second) / max(top, 1.0)
     return round(min(1.0, confidence), 4), round(max(0.0, margin), 4)
+
+
+def _matches_target(row: dict[str, Any]) -> bool:
+    """True when discovery found the row through the explicit target, not the task text."""
+
+    return int(row.get("_precedence", 9)) <= 1
+
+
+def _is_resolved(
+    ranked: Sequence[dict[str, Any]],
+    target: str | None,
+    *,
+    exact: bool,
+    confidence: float,
+    margin: float,
+) -> bool:
+    if not ranked:
+        return False
+    if exact:
+        return True
+    # A task match must never stand in for an explicit target that matched nothing.
+    if target and not _matches_target(ranked[0]):
+        return False
+    return confidence >= TARGET_CONFIDENCE_THRESHOLD and margin >= TARGET_MARGIN_THRESHOLD
 
 
 def _role_rank(role: str, intent: str) -> int:
