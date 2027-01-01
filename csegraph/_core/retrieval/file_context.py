@@ -13,12 +13,12 @@ from typing import Any
 
 from csegraph._core.core.models import ContextRequest
 from csegraph._core.index.repository import ProjectIndex
-from csegraph._core.retrieval.adaptive_constants import (
-    TARGET_CONFIDENCE_THRESHOLD,
-    TARGET_MARGIN_THRESHOLD,
-)
 from csegraph._core.retrieval.adaptive_discovery import _discover_candidates
-from csegraph._core.retrieval.adaptive_ranking import _target_confidence
+from csegraph._core.retrieval.adaptive_ranking import (
+    _is_resolved,
+    _matches_target,
+    _target_confidence,
+)
 from csegraph._core.retrieval.file_graph import (
     FILE_CHAR_CEILING,
     FILE_CONTEXT_SCHEMA,
@@ -80,15 +80,8 @@ class FileContextService:
                     ranked = [{**dict(file), "name": Path(file["path"]).name, "kind": "file"}]
                     exact = True
             confidence, margin = _target_confidence(ranked, exact=exact)
-            resolved = bool(
-                ranked
-                and (
-                    exact
-                    or (
-                        confidence >= TARGET_CONFIDENCE_THRESHOLD
-                        and margin >= TARGET_MARGIN_THRESHOLD
-                    )
-                )
+            resolved = _is_resolved(
+                ranked, request.target, exact=exact, confidence=confidence, margin=margin
             )
             if not ranked:
                 return self._envelope(
@@ -107,6 +100,12 @@ class FileContextService:
                     {"id": str(row["id"]), "path": str(row["path"])} for row in listed
                 ]
                 reason = "If candidates are not enough, retry with one candidate ID as target."
+                target_missing = bool(request.target) and not _matches_target(ranked[0])
+                if target_missing:
+                    reason = (
+                        "No symbol or file matches the target. Candidates match the task text "
+                        "only. Retry with one candidate ID or a name that exists in the code."
+                    )
                 if matches:
                     for candidate, row in zip(candidates, listed, strict=True):
                         candidate["lines"] = _lines(row)
@@ -123,7 +122,7 @@ class FileContextService:
                             candidate["code"] = body
                 return self._envelope(
                     request,
-                    status="ambiguous",
+                    status="needs_target" if target_missing else "ambiguous",
                     candidates=candidates,
                     budget=budget,
                     started=started,

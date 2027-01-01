@@ -16,6 +16,11 @@ All notable changes to CseGraph are recorded here.
   It also includes their code when every body fits the budget, so the agent can
   often skip the retry. The status is still `ambiguous`. This applies to the file contract.
 
+### Fixed
+- `context` with a `target` that matches nothing no longer resolves to unrelated code
+  that happens to match the task text. The file contract returns `needs_target` and
+  the symbol contract returns `ambiguous`, each with task-text candidates.
+
 ### Removed
 - The experimental, unpublished Rust runtime (`rust/`), its npm packaging (`npm/`),
   and its CI jobs and lookup benchmarks. Indexing of Rust source files is unchanged.

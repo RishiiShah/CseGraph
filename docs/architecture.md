@@ -87,6 +87,9 @@ definitions with their `lines`, at most five.
 Each candidate also carries `code` when all of them are listed and all bodies fit the budget.
 Otherwise no candidate carries `code`.
 Statuses add `needs_target`, `index_required`, and `refresh_required`.
+An explicit `target` that matches no symbol or file returns `needs_target`.
+Its `candidates` then match the task text only and carry no `code`.
+The symbol contract reports the same case as `ambiguous`.
 
 The complete response fits the requested budget.
 Under pressure, omission paths can become a count.

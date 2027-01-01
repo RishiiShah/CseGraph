@@ -192,6 +192,27 @@ def test_ambiguous_target_with_many_definitions_reports_truncation(tmp_path: Pat
     assert "more exist" in payload["next"]["reason"]
 
 
+def test_unknown_target_never_resolves_to_a_task_match(tmp_path: Path):
+    repo, db = _project(tmp_path)
+    payload = FileContextService(db).retrieve(
+        ContextRequest(task="Edit outer", repo=str(repo), target="nosuchthing")
+    )
+    assert payload["status"] == "needs_target"
+    assert payload["target"] is None
+    assert payload["files"] == [] and payload["references"] == []
+    assert [item["path"] for item in payload["candidates"]] == ["c.py"]
+    assert all("code" not in item for item in payload["candidates"])
+    assert "No symbol or file matches" in payload["next"]["reason"]
+
+
+def test_unique_partial_target_still_resolves(tmp_path: Path):
+    repo, db = _project(tmp_path)
+    payload = FileContextService(db).retrieve(
+        ContextRequest(task="Edit it", repo=str(repo), target="help")
+    )
+    assert payload["target"]["name"] == "helper"
+
+
 def test_refresh_attaches_file_context_for_changed_files(tmp_path: Path):
     from csegraph._core.index.services import RefreshService
 
