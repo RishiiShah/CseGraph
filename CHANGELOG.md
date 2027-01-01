@@ -10,6 +10,12 @@ All notable changes to CseGraph are recorded here.
   Caller lookup is name-based; these languages have no compiler-resolved
   benchmark yet, unlike Rust, Java, and Go.
 
+### Changed
+- `context` with a `target` that names several definitions now lists only those
+  definitions, without unrelated full-text matches, and includes their lines.
+  It also includes their code when every body fits the budget, so the agent can
+  often skip the retry. The status is still `ambiguous`. This applies to the file contract.
+
 ### Removed
 - The experimental, unpublished Rust runtime (`rust/`), its npm packaging (`npm/`),
   and its CI jobs and lookup benchmarks. Indexing of Rust source files is unchanged.

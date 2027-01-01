@@ -90,10 +90,6 @@ class FileContextService:
                     )
                 )
             )
-            candidates = [
-                {"id": str(row["id"]), "path": str(row["path"])}
-                for row in ranked[:_CANDIDATE_PREVIEW]
-            ]
             if not ranked:
                 return self._envelope(
                     request,
@@ -105,6 +101,26 @@ class FileContextService:
             if not resolved:
                 # Never guess: packing the top candidate spends the budget on code that
                 # is often unrelated. Return the alternatives so the agent can re-target.
+                matches = _same_name_matches(ranked, request.target)
+                listed = (matches or ranked)[:_CANDIDATE_PREVIEW]
+                candidates: list[dict[str, Any]] = [
+                    {"id": str(row["id"]), "path": str(row["path"])} for row in listed
+                ]
+                reason = "If candidates are not enough, retry with one candidate ID as target."
+                if matches:
+                    for candidate, row in zip(candidates, listed, strict=True):
+                        candidate["lines"] = _lines(row)
+                if len(matches) > len(listed):
+                    reason = (
+                        f"Only {len(listed)} matching definitions are listed; more exist. "
+                        "Retry with one candidate ID or a qualified name as target."
+                    )
+                elif matches and request.source_mode != "never":
+                    # Code for every definition or for none: a subset would favour one.
+                    bodies = [_target_body(repo_root, row, budget) for row in listed]
+                    if all(bodies):
+                        for candidate, body in zip(candidates, bodies, strict=True):
+                            candidate["code"] = body
                 return self._envelope(
                     request,
                     status="ambiguous",
@@ -114,7 +130,7 @@ class FileContextService:
                     next_action={
                         "tool": "csegraph_context",
                         "arguments": {"contract": "file"},
-                        "reason": "Retry with one candidate ID as target.",
+                        "reason": reason,
                     },
                 )
 
@@ -228,6 +244,10 @@ def _fit_envelope(payload: dict[str, Any], budget: int) -> None:
             return
         if payload["omitted"] and not omitted_count:
             omitted_count = len(payload["omitted"])
+        elif any("code" in item for item in payload["candidates"]):
+            for item in payload["candidates"]:
+                item.pop("code", None)
+            metadata_omitted.append("candidates.code")
         elif payload["candidates"]:
             payload["candidates"] = []
             metadata_omitted.append("candidates")
@@ -310,6 +330,20 @@ def _fit_envelope(payload: dict[str, Any], budget: int) -> None:
             return
         if omitted_count and payload["status"] == "ready":
             payload["status"] = "partial"
+
+
+def _same_name_matches(ranked: list[dict[str, Any]], target: str | None) -> list[dict[str, Any]]:
+    """Definitions the explicit target names, without the task's full-text matches."""
+
+    if not target:
+        return []
+    name = target.strip().rsplit(".", 1)[-1].casefold()
+    return [
+        row
+        for row in ranked
+        if "explicit target candidate" in row["_rank_reasons"]
+        and str(row["name"]).rsplit(".", 1)[-1].casefold() == name
+    ]
 
 
 def _target_body(repo_root: str, seed: dict[str, Any], budget: int) -> str | None:

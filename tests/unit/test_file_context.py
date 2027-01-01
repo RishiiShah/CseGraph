@@ -111,6 +111,87 @@ def test_ambiguous_target_lists_candidates_without_guessing(tmp_path: Path):
     assert payload["next"]["arguments"] == {"contract": "file"}
 
 
+def _index(tmp_path: Path, sources: dict[str, str]) -> tuple[Path, str]:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    for name, source in sources.items():
+        (repo / name).write_text(source)
+    db = str(repo / ".csegraph" / "index.db")
+    IndexService(db).index(repo)
+    return repo, db
+
+
+def test_ambiguous_target_returns_code_of_same_name_definitions_only(tmp_path: Path):
+    repo, db = _index(
+        tmp_path,
+        {
+            "one.py": "def slugify(value):\n    return value.lower()\n",
+            "two.py": "def slugify(text):\n    return 'two'\n",
+            "three.py": "def check_slugify_unicode():\n    return 'slugify unicode'\n",
+        },
+    )
+    payload = FileContextService(db).retrieve(
+        ContextRequest(task="Fix slugify unicode", repo=str(repo), target="slugify")
+    )
+    assert payload["status"] == "ambiguous"
+    assert payload["target"] is None
+    found = {item["path"]: item for item in payload["candidates"]}
+    assert set(found) == {"one.py", "two.py"}
+    assert found["one.py"]["lines"] == [1, 2]
+    assert "return value.lower()" in found["one.py"]["code"]
+    assert "return 'two'" in found["two.py"]["code"]
+    assert payload["tokens"] == count_payload_tokens(payload, DEFAULT_ENCODING) <= 2000
+
+
+def test_ambiguous_methods_return_code(tmp_path: Path):
+    repo, db = _index(
+        tmp_path,
+        {
+            "one.py": "class One:\n    def save(self):\n        return 1\n",
+            "two.py": "class Two:\n    def save(self):\n        return 2\n",
+        },
+    )
+    payload = FileContextService(db).retrieve(
+        ContextRequest(task="Edit save", repo=str(repo), target="save")
+    )
+    assert payload["status"] == "ambiguous"
+    assert {item["path"] for item in payload["candidates"]} == {"one.py", "two.py"}
+    assert all("def save" in item["code"] for item in payload["candidates"])
+
+
+def test_ambiguous_target_source_mode_never_excludes_code(tmp_path: Path):
+    repo, db = _index(
+        tmp_path, {"one.py": "def main():\n    return 1\n", "two.py": "def main():\n    return 2\n"}
+    )
+    payload = FileContextService(db).retrieve(
+        ContextRequest(task="Edit main", repo=str(repo), target="main", source_mode="never")
+    )
+    assert len(payload["candidates"]) == 2
+    assert all("code" not in item for item in payload["candidates"])
+
+
+@pytest.mark.parametrize("body_lines", [60, 400])
+def test_ambiguous_target_returns_all_candidate_code_or_none(tmp_path: Path, body_lines: int):
+    big = "def main():\n" + "    print('a long enough line')\n" * body_lines
+    repo, db = _index(tmp_path, {"one.py": "def main():\n    return 1\n", "two.py": big})
+    payload = FileContextService(db).retrieve(
+        ContextRequest(task="Edit main", repo=str(repo), target="main", token_budget=512)
+    )
+    assert {item["path"] for item in payload["candidates"]} == {"one.py", "two.py"}
+    assert all("code" not in item for item in payload["candidates"])
+    assert payload["tokens"] == count_payload_tokens(payload, DEFAULT_ENCODING) <= 512
+
+
+def test_ambiguous_target_with_many_definitions_reports_truncation(tmp_path: Path):
+    repo, db = _index(tmp_path, {f"mod_{n}.py": f"def main():\n    return {n}\n" for n in range(7)})
+    payload = FileContextService(db).retrieve(
+        ContextRequest(task="Edit main", repo=str(repo), target="main")
+    )
+    assert len(payload["candidates"]) == 5
+    assert all("code" not in item for item in payload["candidates"])
+    assert "more exist" in payload["next"]["reason"]
+
+
 def test_refresh_attaches_file_context_for_changed_files(tmp_path: Path):
     from csegraph._core.index.services import RefreshService
 

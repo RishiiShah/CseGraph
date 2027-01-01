@@ -68,7 +68,10 @@ def render_file_context_markdown(payload: dict[str, Any]) -> str:
         if target.get("code"):
             lines.extend(["```", str(target["code"]).rstrip("\n"), "```", ""])
     for candidate in payload.get("candidates") or []:
-        lines.append(f"- Candidate `{candidate.get('id', '')}` in `{candidate.get('path', '')}`")
+        location = _location(candidate.get("path"), candidate.get("lines"))
+        lines.append(f"- Candidate `{candidate.get('id', '')}` in `{location}`")
+        if candidate.get("code"):
+            lines.extend(["", "```", str(candidate["code"]).rstrip("\n"), "```", ""])
     if payload.get("candidates"):
         lines.append("")
     for item in payload.get("files") or []:

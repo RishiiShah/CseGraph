@@ -80,8 +80,12 @@ References are capped at 20; extra paths count in `more` and `omitted`.
 Traversal stops after 200 files and sets `traversal_limited`.
 Counts describe discovered paths, not an exhaustive dependency inventory.
 `forms` counts returned code, outline, and reference entries.
-An `ambiguous` target returns only `candidates` and a `next` retry.
+An `ambiguous` response returns only `candidates` and a `next` retry.
 CseGraph does not guess or pack a target.
+When the request's `target` names several definitions, `candidates` lists only those
+definitions with their `lines`, at most five.
+Each candidate also carries `code` when all of them are listed and all bodies fit the budget.
+Otherwise no candidate carries `code`.
 Statuses add `needs_target`, `index_required`, and `refresh_required`.
 
 The complete response fits the requested budget.
